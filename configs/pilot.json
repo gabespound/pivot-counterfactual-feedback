@@ -1,0 +1,144 @@
+{
+  "profile": "pilot",
+  "seed": 67391,
+  "configs": [
+    {
+      "name": "cfg0",
+      "batch": 512,
+      "ubatch": 128,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "cfg1",
+      "batch": 1024,
+      "ubatch": 256,
+      "lanes": 2,
+      "flash": "off"
+    },
+    {
+      "name": "cfg2",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "cfg3",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 1,
+      "flash": "off"
+    }
+  ],
+  "repeats": 3,
+  "probe_reps": 1,
+  "cases_per_cell": 6,
+  "seeds": [
+    101
+  ],
+  "limits": [
+    1.05,
+    2.0
+  ],
+  "ask_cost": 0.015,
+  "probe_cost": 0.04,
+  "bootstrap": 2000,
+  "adapter": {
+    "epochs": 1,
+    "batch_size": 2,
+    "eval_batch_size": 4,
+    "accum": 4,
+    "lr": 0.0001,
+    "max_length": 1536,
+    "rank": 8,
+    "alpha": 16,
+    "beta": 0.2
+  },
+  "blocks": [
+    {
+      "name": "b00",
+      "split": "train",
+      "preview": [
+        128,
+        32,
+        1
+      ],
+      "target": [
+        256,
+        48,
+        4
+      ]
+    },
+    {
+      "name": "b01",
+      "split": "test",
+      "preview": [
+        384,
+        32,
+        3
+      ],
+      "target": [
+        192,
+        64,
+        2
+      ]
+    },
+    {
+      "name": "b02",
+      "split": "train",
+      "preview": [
+        256,
+        16,
+        2
+      ],
+      "target": [
+        512,
+        32,
+        1
+      ]
+    },
+    {
+      "name": "b03",
+      "split": "test",
+      "preview": [
+        256,
+        32,
+        4
+      ],
+      "target": [
+        384,
+        64,
+        1
+      ]
+    },
+    {
+      "name": "b04",
+      "split": "train",
+      "preview": [
+        192,
+        16,
+        1
+      ],
+      "target": [
+        448,
+        32,
+        3
+      ]
+    },
+    {
+      "name": "b05",
+      "split": "test",
+      "preview": [
+        320,
+        32,
+        2
+      ],
+      "target": [
+        128,
+        64,
+        4
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+.local/
+.ruff_cache/
+runs/
+return/
+*.log
+*.pid
+__pycache__/
+*.py[cod]
+.venv/
+*.gguf
+*.safetensors
