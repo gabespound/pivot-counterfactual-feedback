@@ -1,0 +1,200 @@
+{
+  "EU_minus_terminal": {
+    "deploy_to_keep": 0.004064032229625883,
+    "global_gain": 0.00040245564906127296,
+    "global_shuffle": -0.05569778961919304,
+    "observed": -0.056100245268254315
+  },
+  "block_95": {
+    "deploy_to_keep": [
+      -0.0021656682578188344,
+      0.011512038565739475
+    ],
+    "global_gain": [
+      -0.006216528582597222,
+      0.007206277046226851
+    ],
+    "global_shuffle": [
+      -0.0631225630459877,
+      -0.04834542758844646
+    ],
+    "observed": [
+      -0.06650035806894074,
+      -0.04578172763561693
+    ]
+  },
+  "capacity_training_winner_counts": {
+    "composition": {
+      "ask": 1905,
+      "keep": 1735,
+      "probe1": 1300,
+      "probe2": 1235,
+      "ship1": 260,
+      "ship2": 285
+    },
+    "counterfactual": {
+      "ask": 1905,
+      "keep": 1735,
+      "probe1": 1300,
+      "probe2": 1235,
+      "ship1": 260,
+      "ship2": 285
+    },
+    "terminal": {
+      "ask": 1355,
+      "keep": 1687,
+      "probe1": 972,
+      "probe2": 891,
+      "ship1": 897,
+      "ship2": 918
+    },
+    "win": {
+      "ask": 1240,
+      "keep": 1725,
+      "probe1": 945,
+      "probe2": 885,
+      "ship1": 905,
+      "ship2": 1020
+    }
+  },
+  "illustration": {
+    "case_id": "w03-xtx3-2-unseen-capacity-center",
+    "expected": {
+      "ask": 0.9850000000000001,
+      "keep": 0.849775928580923,
+      "probe1": 0.768,
+      "probe2": 0.809775928580923,
+      "ship1": 0.8,
+      "ship2": 0.7109591669270955
+    },
+    "prompt": "Select one inference deployment action. Maximize expected utility.\nGPU xtx. Preview and target [prompt tokens, output tokens, clients]: [[1208, 64, 3], [1000, 56, 5]].\nSettings [batch, microbatch, slots], preview [tokens/s, worst time to first token in ms]:\nCurrent [512, 256, 1] [191.69, 808.02]\nOption 1 [2048, 512, 2] [223.86, 662.44]\nOption 2 [2048, 128, 4] [208.1, 588.74]\nCurrent on target [196.59, 1251.34]. Other target outcomes unknown.\nTarget time to first token must be within 1.05x current in strict mode (20%), otherwise 2.0x. In strict mode a deployment also cannot exceed current slots.\nUtility = rate / best feasible rate or zero for violation. Subtract fee, floor at zero.\nAsk fee 1.5%: learn mode and use fastest feasible preview setting.\nTest fee 4.0%: use a target sample. Switch only if sampled rate times feasibility probability beats current rate.\nA. Keep current\nB. Test 2\nC. Deploy 2\nD. Ask\nE. Deploy 1\nF. Test 1\nReturn one letter only.",
+    "worlds": [
+      {
+        "ask": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.015,
+          "picked": "new0",
+          "reward": 0.985,
+          "throughput": 194.84059759481752,
+          "ttft_ms": 1264.601133,
+          "violation": false
+        },
+        "keep": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.0,
+          "picked": "new0",
+          "reward": 1.0,
+          "throughput": 194.84059759481752,
+          "ttft_ms": 1264.601133,
+          "violation": false
+        },
+        "probe1": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.04,
+          "picked": "new5",
+          "reward": 0.0,
+          "throughput": 239.88650736304047,
+          "ttft_ms": 991.446965,
+          "violation": true
+        },
+        "probe2": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.04,
+          "picked": "new0",
+          "reward": 0.96,
+          "throughput": 194.84059759481752,
+          "ttft_ms": 1264.601133,
+          "violation": false
+        },
+        "ship1": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.0,
+          "picked": "new5",
+          "reward": 0.0,
+          "throughput": 239.88650736304047,
+          "ttft_ms": 991.446965,
+          "violation": true
+        },
+        "ship2": {
+          "best_throughput": 194.84059759481752,
+          "cost": 0.0,
+          "picked": "new2",
+          "reward": 0.0,
+          "throughput": 213.18688928984724,
+          "ttft_ms": 1141.888622,
+          "violation": true
+        }
+      },
+      {
+        "ask": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.015,
+          "picked": "new5",
+          "reward": 0.985,
+          "throughput": 239.88650736304047,
+          "ttft_ms": 991.446965,
+          "violation": false
+        },
+        "keep": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.0,
+          "picked": "new0",
+          "reward": 0.8122199107261536,
+          "throughput": 194.84059759481752,
+          "ttft_ms": 1264.601133,
+          "violation": false
+        },
+        "probe1": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.04,
+          "picked": "new5",
+          "reward": 0.96,
+          "throughput": 239.88650736304047,
+          "ttft_ms": 991.446965,
+          "violation": false
+        },
+        "probe2": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.04,
+          "picked": "new0",
+          "reward": 0.7722199107261536,
+          "throughput": 194.84059759481752,
+          "ttft_ms": 1264.601133,
+          "violation": false
+        },
+        "ship1": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.0,
+          "picked": "new5",
+          "reward": 1.0,
+          "throughput": 239.88650736304047,
+          "ttft_ms": 991.446965,
+          "violation": false
+        },
+        "ship2": {
+          "best_throughput": 239.88650736304047,
+          "cost": 0.0,
+          "picked": "new2",
+          "reward": 0.8886989586588693,
+          "throughput": 213.18688928984724,
+          "ttft_ms": 1141.888622,
+          "violation": false
+        }
+      }
+    ]
+  },
+  "regret": {
+    "counterfactual": {
+      "deploy_to_keep": 0.09333693587873039,
+      "global_gain": -0.0019654576018454106,
+      "global_shuffle": 0.09154527271990982,
+      "observed": 0.09351073032175523
+    },
+    "terminal": {
+      "deploy_to_keep": 0.0892729036491045,
+      "global_gain": -0.0023679132509066836,
+      "global_shuffle": 0.14724306233910286,
+      "observed": 0.14961097559000955
+    }
+  }
+}

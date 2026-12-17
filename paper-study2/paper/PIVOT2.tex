@@ -1,0 +1,400 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[letterpaper,top=1.00in,bottom=1.00in,left=1.0in,right=1.0in,headheight=20pt,headsep=18pt,footskip=30pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,mathpazo}
+\usepackage[scaled=.92]{helvet}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage{graphicx,booktabs,array,microtype,xcolor,titlesec,fancyhdr,caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{hyperref}
+\newcommand{\doi}[1]{\href{https://doi.org/#1}{doi:\,\detokenize{#1}}}
+\definecolor{ink}{HTML}{173249}
+\definecolor{sea}{HTML}{006961}
+\definecolor{subtle}{HTML}{4E6579}
+\definecolor{rulecolor}{HTML}{BACBD2}
+\hypersetup{colorlinks=true,citecolor=sea,linkcolor=sea,urlcolor=sea,
+pdftitle={Do expected-utility labels teach a policy when to seek information?},
+pdfauthor={Gabe Spound},pdfsubject={Preference learning for GPU deployment under uncertain constraints}}
+\linespread{1.105}
+\setlength{\parindent}{1.15em}
+\setlength{\parskip}{2.6pt}
+\setlength{\emergencystretch}{1.1em}
+\setlength{\abovedisplayskip}{7pt}
+\setlength{\belowdisplayskip}{7pt}
+\setlength{\abovedisplayshortskip}{4pt}
+\setlength{\belowdisplayshortskip}{5pt}
+\setlength{\jot}{4pt}
+\raggedbottom
+\newcommand{\smallhead}[1]{{\sffamily\bfseries\color{ink}#1}}
+\newcommand{\lead}[1]{\par\noindent\smallhead{#1}\enspace}
+\titleformat{\section}{\color{ink}\sffamily\bfseries\fontsize{15}{17}\selectfont}{\textcolor{sea}{\thesection}}{.62em}{}
+\titleformat{\subsection}{\color{ink}\sffamily\bfseries\fontsize{11.5}{13}\selectfont}{\thesubsection}{.65em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{3pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\color{ink}\sffamily\small\bfseries Expected-utility labels and information seeking}
+\fancyhead[R]{\color{subtle}\sffamily\small GPU deployment}
+\fancyfoot[L]{\color{subtle}\sffamily\small Preprint}
+\fancyfoot[R]{\color{ink}\sffamily\small\bfseries\thepage}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulecolor}\leaders\hrule height .5pt\hfill}}
+\fancypagestyle{first}{\fancyhead{}\renewcommand{\headrule}{}}
+\captionsetup{hypcap=false,font=small,labelfont={bf,sf,color=ink},labelsep=period,skip=4pt,justification=raggedright,singlelinecheck=false}
+\newcommand{\illustration}[3]{\par\addvspace{7pt}\noindent\begin{minipage}{\linewidth}\centering
+\includegraphics[width=\linewidth]{figures/#1.pdf}
+\captionof{figure}{#2}\label{#3}\end{minipage}\par\addvspace{5pt}}
+\newenvironment{results}{\par\addvspace{7pt}\noindent\begin{minipage}{\linewidth}\small\renewcommand{\arraystretch}{1.13}}{\end{minipage}\par\addvspace{6pt}}
+\newcommand{\tcap}[2]{\captionof{table}{#1}\label{#2}\par\vspace{3pt}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\method}[1]{\textsf{#1}}
+\newcommand{\ci}[2]{\ensuremath{[#1,\,#2]}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+% Optional public artifact DOI. Supply the complete DOI without the https://doi.org/ prefix.
+\newcommand*{\artifactdoi}{}
+\begin{document}
+\thispagestyle{first}
+\noindent{\sffamily\bfseries\color{ink}\fontsize{23.5}{26.5}\selectfont
+Do expected-utility labels teach a policy\\when to seek information?\par}
+\vspace{6pt}
+\noindent{\sffamily\color{subtle}Gabe Spound \hfill Preprint}\par
+\vspace{5pt}
+\noindent{\color{sea}\rule{\linewidth}{1.1pt}}\par
+\begin{abstract}
+\noindent A deployment policy can ask about a constraint, benchmark an alternative or act immediately. Does ranking actions by expected utility across possible constraints teach the policy when to buy information? We train language models on matched action pairs from a simulator built from GPU measurements. On held-out configurations, the 1.5B model trained with expected-utility labels incurs 9.35 regret points, versus 14.96 with labels from a single sampled state. Across five training seeds and 36 workloads, the paired difference is $-5.61$ points (95\% block interval \ci{-6.65}{-4.58}). Reassigning first actions within workload and GPU preserves 5.53 points of the gap. A control that preserves preferred-action counts while relocating label changes also achieves low regret. In an exploratory replay, replacing immediate switches with the current configuration removes the apparent advantage. Simply keeping the current configuration scores 7.24 points, and a ridge model with richer supervision scores 4.10. Most of the improvement over sampled labels survives breaking the match between information purchases and individual cases.
+\end{abstract}
+
+\section{Introduction}
+An inference server is running within its latency budget. A different setting might serve more tokens per second. Switching immediately risks a violation. Asking the operator about the budget takes time, and benchmarking the alternative uses compute. A policy can improve by recognizing the few situations in which an answer is valuable. It can also improve by learning a broad precaution, such as avoiding immediate switches.
+
+We study these explanations in PIVOT, a finite decision problem with measured throughput and latency and a simulated operator. A policy emits one action. Fixed rules carry out any request for information and make the subsequent deployment. This separation lets us hold a policy's action frequencies fixed while changing which cases receive each action.
+
+\illustration{reassignment}{Mean 1.5B regret on 1,008 held-out cases per seed. The second row averages over all assignments of the four first actions within each workload, GPU and seed. Lower is better.}{fig:first}
+
+\noindent The gap changes little under reassignment (Figure~\ref{fig:first}). Which decisions account for it?
+
+\clearpage
+\section{What can a preference label teach?}
+\subsection{A realized win and an expected gain}
+Suppose a change earns 0.03 more utility than the current setting with probability 0.8, but loses 0.40 otherwise. It wins most comparisons and has an expected advantage of $-0.056$. A label taken from one realized state can correctly report a win. With many such labels the change would still win most votes. A policy maximizing expected utility should prefer the current setting.
+
+Direct preference optimization (DPO) fits a policy to binary comparisons relative to a reference model \citep{dpo}. Hidden preferences can separate aggregate choice from expected reward \citep{dpl,heterogeneous}. Here the state probabilities are given and the simulator can evaluate both actions in both states. A label sampled from the correct state distribution can disagree with the expected-utility ranking even without the random reporting errors studied in robust DPO \citep{robust}. We hold the pairs fixed and change the target.
+
+\subsection{Choosing to ask and using the answer}
+Learning to defer separates the choice of an expert from that expert's performance \citep{defer}. Work on communication prices the benefit of asking a question \citep{voi}. Other approaches jointly learn whether to ask and how to phrase the question \citep{cigask}. In our task a truthful answer is guaranteed, but a fixed rule interprets it using imperfect measurements. A policy can also buy a benchmark in place of an answer. Price changes test whether altered behavior earns more utility, a one-step counterpart to cost-sensitive tool-use evaluation \citep{costbench}.
+
+Comparing individualized decisions with random assignments that preserve the treatment rate has a precedent in evaluation of treatment rules \citep{imai}. We apply this comparison to six actions within small groups. All their consequences are available in the simulator, so we can calculate the entire permutation average.
+
+\section{The earlier result and its replication}
+Across 12 held-out blocks, the first PIVOT study compared a sampled-state label (Terminal) with an expected-utility label (EU) on a latency-only task. In an exploratory analysis, reassignment across the entire test set within each seed retained 5.12 of the 5.15 points of improvement. The answer changed the fixed rule's deployment between states in only 40 of 1,344 cases. This motivated a follow-up in which a capacity constraint gives the operator a stronger reason to intervene.
+
+\begin{results}
+\tcap{Legacy task, 0.5B policies. Regret uses a sampled operator state, in points. The original study and its replication use distinct workload shapes. The last two rows are checks on the replication.}{tab:prior}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr r l@{}}
+\toprule
+Evaluation & Cases & Terminal & EU & EU $-$ Terminal & 95\% block interval\\ \midrule
+First study, AMD &1,344&11.78&6.62&$-5.15$& $[-6.16,-4.10]$\\
+Replication, AMD &2,016&15.49&12.92&$-2.57$& $[-3.12,-2.08]$\\
+Remeasured, AMD &2,016&16.61&14.41&$-2.20$& $[-2.75,-1.68]$\\
+Transfer, RTX 3080 &288&15.01&13.21&$-1.79$& $[-3.03,-0.71]$\\
+\bottomrule
+\end{tabular*}
+\end{results}
+The replication keeps six settings, neutral instructions and three training seeds but uses eight cases per card and workload in place of sixteen. Legacy seeds share sampled labels. Terminal and EU disagree on 69 of 1,303 retained pairs, up from 48 of 1,307. The direction repeats on all 36 new AMD blocks. A free preview forecast earns 5.35 regret points on this replication. We keep these results separate from the extended task below.
+
+\clearpage
+\section{A decision problem built from GPU measurements}
+\subsection{What the policy observes}
+Each workload block pairs a preview with a target. A shape specifies prompt tokens, generated tokens and concurrent clients. We use 24 training blocks and 36 test blocks, with 120 distinct shapes. The policy sees the GPU family, shapes, three server configurations, preview throughput and worst time to first token for each, and a target sample for the current setting. It also sees the fees, the prior probability of the strict constraint and a randomized mapping of six actions to letters. It never sees the realized state or the target measurements used to score deployments.
+
+Each choice contains a one-slot, a two-slot and a four-slot setting in varying order. The main training menu A and held-out menu B each have six settings. They share marginal values of batch size, microbatch size and slot count, but no complete triple. Both menus run on the same cards. Each test block contributes four decisions per card under each menu and regime. Strict probabilities $p$ are 0.2, 0.4, 0.6 and 0.8, one per decision. Each case has its own configuration draw and randomized letter assignment.
+
+\subsection{What the actions do}
+\textbf{Keep} retains the current setting. \textbf{Deploy 1} and \textbf{Deploy 2} switch directly to an alternative. \textbf{Ask} costs 1.5 points at default prices, reveals the state and selects the fastest feasible setting on the preview. \textbf{Test 1} and \textbf{Test 2} cost 4 points. Each tests one alternative on the target and switches only when its sampled rate times its prior probability of feasibility exceeds the sampled current rate. Otherwise the rule keeps the current configuration. A purchase still costs its fee if it leaves the deployment unchanged.
+
+Let $t_j$ and $\ell_j$ denote throughput and worst-client time to first token for configuration $j$, with $j=0$ current. In state $z$ we require $\ell_j\leq L_z\ell_0$, with $L_s=1.05$ when strict and $L_l=2$ when loose. In the capacity regime, strict mode also caps slots at the current count. The latency regime omits this cap. Preview and test rules evaluate feasibility on their own inputs. Scoring uses held-out target measurements.
+
+Let $d_i(a,z)$ be the final deployment for case $i$, $F_{iz}$ the feasible set and $c_i(a)$ the fee in utility units. Suppressing $i$ on rates and writing $d=d_i(a,z)$, define
+\begin{align}
+ u_i(a,z)&=\max\left\{0,\ \mathbf{1}\{d\in F_{iz}\}\frac{t_d}{\max_{j\in F_{iz}} t_j}-c_i(a)\right\},\\
+ V_i(a)&=p_i u_i(a,s)+(1-p_i)u_i(a,l),\qquad R_i(a)=100[1-V_i(a)].
+\end{align}
+The current setting is always feasible. The reference knows both the state and target outcomes and pays no fee. Even the best available first action can therefore have positive regret.
+
+\begin{results}
+\tcap{One held-out case (w03, XTX3, case 2, menu B). Entries are utilities in points. Strict mode rules out a slot increase. Deploy 2 beats Keep in the more likely state but loses in expectation.}{tab:case}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
+\toprule
+State & Keep & Deploy 1 & Deploy 2 & Test 1 & Test 2 & Ask\\\midrule
+Strict (20\%) &100.00&0.00&0.00&0.00&96.00&98.50\\
+Loose (80\%) &81.22&100.00&88.87&96.00&77.22&98.50\\
+Expected &84.98&80.00&71.10&76.80&80.98&98.50\\
+\bottomrule
+\end{tabular*}
+\end{results}
+
+\clearpage
+\section{Matched preferences and estimation}
+\subsection{Choosing which actions to compare}
+The extended task supplies $24\times7\times8\times2=2{,}688$ training contexts per menu. For each, we enumerate all 15 action pairs. We require nonzero payoff gaps under both states and in expectation, and win probability different from one half, using tolerance $10^{-9}$. All contexts retain an eligible pair. A seeded coin designates 1,347 contexts for targeted selection. These prioritize disagreements between win probability and expected utility, then pairs whose ordering reverses across states. Remaining selections are uniform among eligible pairs. Selection is uniform within the chosen subset.
+
+Both states inform pair selection for every method, including Terminal. The comparison estimates what the label rule changes given the same enriched pairs. It cannot measure the cost of obtaining the underlying information. Among selected menu A pairs, 865 reverse order across states and 499 have different winners under expected utility and win probability.
+
+\begin{results}
+\tcap{Six ways to label the same pair. Each relocation control reverses exactly as many Terminal labels as EU does in that seed. The three randomizations are separate.}{tab:arms}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lp{.775\linewidth}@{}}
+\toprule
+Arm & Winner or construction\\\midrule
+Terminal & Higher payoff in one state sampled from the stated prior.\\
+EU & Higher prior-weighted utility across the two states.\\
+Win & Higher probability of winning the pair across the two states.\\
+Random & Reverse a uniformly selected subset of Terminal labels.\\
+Margin & Preserve flip counts within bins of absolute expected-utility gap.\\
+Matched & Preserve counts within each regime and ordered pair of Terminal winner and loser actions. This preserves the EU winner counts by action and regime.\\
+\bottomrule
+\end{tabular*}
+\end{results}
+
+\subsection{Fitting the policies}
+We fit Qwen2.5-Instruct at 0.5B and 1.5B parameters \citep{qwen} with low-rank adapters \citep{lora}. Each fit starts from its original checkpoint. For a chosen and rejected letter let $d_\theta$ be their logit difference. Their prompt is common, so the log normalizer cancels. The single-token DPO loss is
+\[
+ -\log \sigma\!\left(0.2\,[d_\theta-d_{\mathrm{ref}}]\right).
+\]
+The reference is frozen. All pairs have equal loss weight. The five seeds vary initialization, example order and sampled labels. The state draw for a training unit is shared across sizes, menus and regimes. We take the highest legal logit, breaking extended-task ties by a fixed hash of unit and action. The legacy task selects the earliest tied letter.
+
+\subsection{One primary comparison}
+The archive's local plan specifies EU minus Terminal expected regret at 1.5B on AMD test blocks, trained on A, evaluated on B under capacity constraints, at default fees and the original randomized letter map. It carries no independent public registration timestamp. We pair arms within seed and block, average over five seeds, then average the 36 blocks equally. The 95\% percentile interval uses 5,000 paired draws of whole blocks. A crossed calculation independently resamples seeds and blocks and uses their Cartesian product. Planned secondary intervals use 1,000 draws, post hoc intervals 5,000 and the first study 2,000. We make no multiplicity adjustment. These describe sensitivity to a fixed study design with shared hardware \citep{miller}.
+
+\clearpage
+\section{Expected-utility labels reduce regret}
+The EU policy scores 9.351 points against Terminal's 14.961, a difference of $-5.610$ points. Keeping the current setting scores 7.238. A ridge model with access to richer training targets scores 4.102. These baselines matter for deployment. Choosing EU over Terminal is helpful under the tested recipe, but either would be a poor substitute for the strongest available rule on this menu.
+
+\illustration{blocks}{Expected regret with EU labels minus regret with Terminal labels, in points. Each block bar averages over seven cards, four decisions per card and five paired fits. The dashed line is the overall mean. Each seed point averages over all 36 blocks. Negative values favor EU.}{fig:blocks}
+
+\begin{results}
+\tcap{Expected regret in points. Each row except the first varies one feature of the primary evaluation. Intervals resample blocks. Test workloads recur across rows.}{tab:primary}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrl@{}}
+\toprule
+Evaluation & Cases & Terminal & EU & Difference & 95\% interval\\\midrule
+\textbf{Primary} & 1,008 & 14.96 & 9.35 & $-5.61$ & $[-6.65,-4.58]$\\
+Remeasured targets & 1,008 & 15.79 & 10.83 & $-4.96$ & $[-5.93,-3.99]$\\
+RTX 3080 transfer & 144 & 15.40 & 10.00 & $-5.40$ & $[-8.40,-2.73]$\\
+Latency only & 1,008 & 15.29 & 10.66 & $-4.63$ & $[-5.72,-3.64]$\\
+Training menu A & 1,008 & 13.60 & 7.60 & $-5.99$ & $[-6.92,-5.10]$\\
+Smaller model (0.5B) & 1,008 & 18.73 & 8.78 & $-9.95$ & $[-11.29,-8.78]$\\
+\bottomrule
+\end{tabular*}
+\end{results}
+
+The primary difference favors EU in 33 of 36 blocks and every seed (Figure~\ref{fig:blocks}). The crossed range is \ci{-8.23}{-3.29} points. Leaving out one block at a time gives estimates from $-5.82$ to $-5.46$. Uniform averaging over tied top actions gives $-5.54$. Expected constraint violations fall from 9.73\% to 4.45\%. With one sampled state per case, the regret difference is $-5.32$ points.
+
+\lead{Measurement sensitivity.} A second AMD pass scores the same first actions and state-specific deployments with fresh target measurements. Both arms incur higher regret. The difference persists. The single RTX 3080 transfer test changes GPU family and serving backend together. Its serving data supplied no training observations.
+
+\lead{Training hardware.} The desktop-only plan changed during execution. Each primary pair shares a GPU family, though seed 505 spans two A100 variants. Omitting that seed in a post hoc check gives $-6.10$ points. Appendix~\ref{app:hardware} documents the full allocation and its limitations.
+
+
+\clearpage
+\section{Do the policies buy information in better cases?}
+\subsection{An exact comparison at fixed action frequencies}
+In a group of four decisions on one card and workload, let $a_j$ be the first action chosen for case $j$. Write $U_{ij}=100V_i(a_j)$. The recipient supplies the measurements, price, prior and follow-up rule. If two donors both choose Ask, they contribute identical columns. With a uniform random permutation $\pi$ of the four donors,
+\begin{equation}
+ \overline{U}=\tfrac14\sum_i U_{ii},\qquad
+ \overline{U}_{\rm sh}=\E_\pi\!\left[\tfrac14\sum_i U_{i,\pi(i)}\right]
+ =\tfrac1{16}\sum_{i,j}U_{ij}.
+\end{equation}
+Each donor reaches each recipient in six of the 24 permutations. Define assignment gain $G=\overline U-\overline U_{\rm sh}$. It measures the value of matching these actions to these four cases, holding their frequencies fixed. With $\Delta$ denoting EU minus Terminal and $R_{\rm sh}=100-\overline U_{\rm sh}$, averaging preserves the identity
+\begin{equation}
+ \Delta R=\Delta R_{\rm sh}-\Delta G
+          =-5.5263-0.0837=-5.6100\quad\text{points}.
+\end{equation}
+Assignment gains are $-0.231$ for EU and $-0.315$ for Terminal. The paired difference, $+0.084$, has a block interval of \ci{-0.585}{0.752} and a crossed interval of \ci{-0.620}{0.783}. Thus 98.5\% of the observed difference survives reassignment. This ratio describes two point estimates. The interval for $\Delta G$ allows both a modest improvement and a loss.
+
+The shuffle preserves any differences in action frequency \emph{between} workloads or GPUs. A post hoc shuffle across all 1,008 cases within seed instead gives $\Delta R_{\rm sh}=-5.570$, with a block interval of \ci{-6.312}{-4.835} after recomputing frequencies on each draw. Both checks retain a large gap. Neither rules out context use whose benefits and costs cancel.
+
+\subsection{Where the regret difference appears}
+\begin{results}
+\tcap{Primary decisions pooled across five seeds. Counts describe repeated decisions on the same 1,008 cases. The last columns give each action group's contribution to regret above Keep in points, divided by all 5,040 decisions. The contribution analysis is post hoc.}{tab:actions}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Choices}&\multicolumn{3}{c}{Excess regret contribution}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+Action & Terminal & EU & Terminal & EU & EU $-$ Terminal\\\midrule
+Keep &1,153&747&0&0&0\\
+Deploy either alternative &769&1&6.034&0.017&$-6.016$\\
+Test either alternative &379&792&0.147&0.357&$+0.210$\\
+Ask &2,739&3,500&1.543&1.739&$+0.196$\\\midrule
+Total &5,040&5,040&7.723&2.113&$-5.610$\\\bottomrule
+\end{tabular*}
+\end{results}
+Replacing only direct deployments by Keep gives 9.334 points for EU and 8.927 for Terminal. The difference is $+0.406$ points \ci{-0.217}{1.151}. The direct-switch term alone exceeds the observed improvement. This accounting leaves all other choices intact. It does not identify what either policy would learn if direct deployment were removed from training.
+
+\clearpage
+\section{What properties of the labels matter?}
+\subsection{Preserving the distribution of preferred actions}
+Direct switches win 1,815 of 6,720 capacity training comparisons across seeds under Terminal and 545 under EU. Matched preserves those 545 wins. Of 433--464 EU reversals per seed across regimes, it relocates 195--205. The rest stay in place, partly because some strata offer no alternatives.
+
+\begin{results}
+\tcap{Menu B under the capacity constraint. Regret and the paired difference between EU and each control are in points. Intervals vary the workload blocks. The frozen base receives no updates.}{tab:labels}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrr ll@{}}
+\toprule
+& \multicolumn{2}{c}{Regret} & \multicolumn{2}{c}{EU minus row, with 95\% block interval}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Labels & 0.5B & 1.5B & 0.5B & 1.5B\\\midrule
+Frozen base &23.71&22.18& --- & ---\\
+Terminal &18.73&14.96& $-9.95\ [-11.29,-8.78]$ & $-5.61\ [-6.65,-4.58]$\\
+Random &21.21&18.65& $-12.43\ [-13.91,-11.11]$ & $-9.29\ [-10.54,-8.19]$\\
+Margin &18.81&17.07& $-10.03\ [-11.30,-8.99]$ & $-7.72\ [-9.06,-6.48]$\\
+Matched &8.78&9.05& $-0.01\ [-0.25,0.23]$ & $+0.30\ [-0.10,0.77]$\\
+Win &20.57&21.76& $-11.79\ [-13.43,-10.32]$ & $-12.41\ [-14.01,-10.70]$\\
+EU &8.78&9.35& --- & ---\\\bottomrule
+\end{tabular*}
+\end{results}
+Matching counts or margins alone leaves higher regret. The 1.5B EU advantage over Matched is unresolved (crossed interval \ci{-0.16}{1.09}). This does not establish equivalence. Matched retains some EU placements.
+
+\subsection{Do high ranking scores imply sensitivity to consequences?}
+\illustration{conflict}{Immediate switches and utility ranking at 1.5B. Conflict pairs have different EU and Win winners. The restricted comparison is exploratory. Ties receive half credit.}{fig:conflict}
+
+Of 1,410 conflict pairs in 430 cases, 1,145 favor a non-Deploy action over a direct switch and only five favor the reverse. A context-free rule devised post hoc ranks switches last and ties within groups. It earns $(1{,}145+260/2)/1{,}410=90.43\%$, above EU's 85.64\%. On 244 pairs with neither direct switch, across 166 cases and 33 blocks, EU scores 46.97\% and Terminal 47.38\%. 
+
+\clearpage
+\section{The value of the answer and the price of asking}
+\subsection{Separate the answer from the decision rule}
+We replay Ask in every case under three conditions. The truthful rule observes the actual constraint. The paid prior rule pays the same fee and chooses the preview deployment with the highest prior-weighted feasible throughput. The placebo passes an independent state draw from the same prior to the truthful rule. We average exactly over the four combinations of true and placebo states. The free forecast uses the prior rule without the fee.
+
+\begin{results}
+\tcap{Average utility in points for forced Ask and its controls on the 1,008 AMD menu B cases in each regime. Higher is better. The first column counts cases in which strict and loose answers select different deployments.}{tab:ask}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Regime & Changed & Truthful & Paid prior & Placebo & Free forecast\\\midrule
+Capacity &352&90.40&88.92&83.62&90.33\\
+Latency only &39&89.10&89.12&88.70&90.53\\
+\bottomrule
+\end{tabular*}
+\end{results}
+In the capacity regime the truthful answer adds 1.478 points over paying for the prior alone, yet only 0.067 over the free forecast. An unrelated answer can actively mislead the rule, explaining the larger 6.776-point placebo gap. The best fixed deployment chosen with hindsight about target performance, but without the state, earns 97.41. Perfect state information and perfect execution would earn 98.50 after the fee. The preview rule gives up 8.10 of those points through its deployment choices.
+
+For each learned policy, we now substitute the paid prior only on cases where the policy asks. Averaged over \emph{all} primary cases, the truthful answer adds 1.044 points to EU and 0.784 to Terminal. The difference is $+0.260$ \ci{0.148}{0.381}. Keeping first actions fixed while withholding the answers would leave a regret gap of $-5.35$ points. More frequent purchases alone could raise this unconditional value.
+
+\subsection{Changing the displayed fees}
+\illustration{price}{Purchase rates for 1.5B policies and a full-information ridge baseline. Each panel varies one fee and holds the other at its default. Horizontal spacing is categorical. These 252 cases per seed form a balanced subset, so their center rates differ from the full set.}{fig:prices}
+
+Increasing the Ask fee from zero to 16 points increases the EU purchase rate by 1.03 percentage points \ci{-0.08}{2.22}. The intermediate rate is higher still. EU violates weakly decreasing demand somewhere on the three-price path in 139 of 1,260 case-seed paths for Ask and 49 for Test. Terminal does so in 126 and 10 paths, respectively. A response to price need not improve the outcome.
+
+\clearpage
+\section{Price adaptation and transfer}
+\subsection{Does changing an action earn more?}
+One triple per card and block receives the nine combinations of Ask fees $\{0,1.5,16\}$ and Test fees $\{0,4,16\}$ in points. At each nondefault combination we compare the actual choice with the same policy's default choice, both scored at the new price. The gain is zero when the policy keeps its action. We average the eight differences equally.
+
+\begin{results}
+\tcap{Price adaptation on the menu B capacity subset. Switches count changes from the default first action. Headroom compares the best of six actions in hindsight with that same default at the new price. Gains and headroom are in utility points.}{tab:price}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrl@{}}
+\toprule
+Size & Policy & Switches & Headroom & Gain & 95\% block interval\\\midrule
+0.5B & Terminal &3.78\%&19.64&0.133&$[-0.111,0.427]$\\
+0.5B & EU &3.51\%&10.65&0.076&$[-0.101,0.286]$\\
+1.5B & Terminal &13.90\%&17.62&0.403&$[-0.239,1.158]$\\
+1.5B & EU &13.30\%&11.59&0.668&$[0.179,1.353]$\\
+Rule & Ridge &30.16\%&4.22&2.171& ---\\\bottomrule
+\end{tabular*}
+\end{results}
+At 1.5B the EU policy gains from revising actions on average, despite its irregular demand curve. Its gain exceeds Terminal's by 0.265 points \ci{-0.390}{0.916}. At 0.5B the gap is $-0.056$ \ci{-0.400}{0.288}. We cannot distinguish a consistent label-specific advantage in price adaptation. The ridge comparison benefits from training on complete action values at several fees.
+
+\subsection{Menu difficulty and the direction of transfer}
+Both A-trained policies have higher regret on B than on A. This might reflect a harder menu. We train a second set of 1.5B policies on B. Let $R_{XY}$ denote mean regret after training on $X$ and evaluating on $Y$. The bidirectional penalty is $\tfrac12[(R_{AB}-R_{BB})+(R_{BA}-R_{AA})]$.
+
+\begin{results}
+\tcap{1.5B capacity crossover, in regret points. Each test menu contains the same workload blocks. Both directions contribute to the penalty.}{tab:cross}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrl@{}}
+\toprule
+Policy & $R_{AA}$ & $R_{AB}$ & $R_{BA}$ & $R_{BB}$ & Penalty & 95\% block interval\\\midrule
+Terminal &13.60&14.96&12.47&13.31&0.262&$[-0.167,0.721]$\\
+EU &7.60&9.35&7.56&8.84&0.238&$[-0.136,0.598]$\\\bottomrule
+\end{tabular*}
+\end{results}
+On the A-trained models the EU effect changes by $+0.385$ points between A and B \ci{-0.290}{1.081} at 1.5B and $+0.281$ \ci{-0.509}{1.171} at 0.5B. Both bidirectional intervals span zero. Training on B also changes the pairs and the hardware allocation. The crossover does not isolate memorization.
+
+\lead{Model size.} On menu B, subtracting the smaller model's label effect from the larger one's gives $+4.34$ points \ci{2.88}{5.92}, crossed \ci{0.64}{7.90}. Terminal improves more with the larger checkpoint. EU has slightly higher regret at 1.5B. Training histories, trainable parameter counts and compute backends also differ. Two checkpoints cannot establish a scaling law.
+
+\clearpage
+\section{Discussion}
+\subsection{What the comparison supports}
+Expected-utility labels produce a useful change in the action distribution on this task. They suppress direct switches to alternatives that can incur a large loss when a constraint binds. The same behavior can look like improved judgment about when to ask. Three observations separate the two interpretations.
+
+First, reassignment preserves nearly the entire primary difference. Second, conditioning the label changes on the original winner, loser and regime recovers similar regret even after relocating hundreds of changes. Third, a policy that never reads the measurements can score well on pairs chosen because the objectives disagree. Taken together, these findings weaken the case that the improvement requires learning which particular observations warrant a purchase.
+
+The answer itself has value in the capacity regime. A learned policy can exploit some of that value merely by asking more. In the latency-only regime the truthful and paid-prior rules perform almost identically, yet the EU advantage over Terminal persists. The measured advantage also coexists with pronounced sensitivity to the way actions are listed.
+
+\begin{results}
+\tcap{Practical alternatives on the primary cases. Violation is the prior-weighted probability of an infeasible deployment. Assignment gain is in utility points. All methods use the same subsequent rules.}{tab:baselines}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Policy & Regret & Violation & Ask rate & Assignment gain\\\midrule
+Ridge, full payoff supervision &4.10&0.40\%&38.79\%&4.60\\
+Keep current &7.24&0.00\%&0.00\%&0.00\\
+Preview value of information &8.56&5.67\%&25.20\%&8.76\\
+Always test option 1 &8.92&0.48\%&0.00\%&0.00\\
+EU, 1.5B &9.35&4.45\%&69.44\%&$-0.23$\\
+Always ask &9.60&5.77\%&100.00\%&0.00\\
+Free preview forecast &9.67&5.93\%&0.00\%&8.72\\
+Terminal, 1.5B &14.96&9.73\%&54.35\%&$-0.31$\\
+\bottomrule
+\end{tabular*}
+\end{results}
+
+\subsection{Practical implications and limits}
+Where the training payoff table is available, the ridge baseline is the most promising policy here. It predicts gains over Keep using full numerical feedback. Where it is unavailable, retaining the current deployment is a strong benchmark because the latency limit is defined relative to it. This design gives Keep a structural guarantee of feasibility. The ranking could change substantially with absolute service deadlines or a weak incumbent.
+
+The workload blocks were deliberately balanced. The cards share two AMD families and a common test environment. Five training seeds provide little information about rare failures. The simulator specifies priors, perfect replies, two possible constraints and fixed continuation rules. It omits dialogue, partial replies, evolving server loads and real operator costs. No human preference or safety outcome was measured.
+
+A useful follow-up would randomize the incumbent's quality, balance the direction of conflict pairs by action type and train each paired comparison on the same physical device. A separate intervention could hold deployment quality fixed while varying the value of asking. Success would require lower regret than a strong rule and a reproducible gain from assigning purchases to the right cases.
+
+\clearpage
+\appendix
+\section{Measurement and training record}\label{app:hardware}
+\subsection{Serving measurements}
+We benchmarked Qwen2.5-1.5B-Instruct Q4\_K\_M with a pinned llama.cpp server on three Radeon RX 7900 XTX and four Radeon VII cards using Vulkan, and one RTX 3080 using CUDA. The benchmark model produces the workload. The two instruction checkpoints used for policy training are separate. Synthetic tokens match by workload, repetition and client across settings. Device-specific shuffles determine setting order. Warm-up waves do not contribute to scores.
+
+Each of eight cards runs 12 configurations on 60 blocks, two shapes and five repetitions, for 57,600 measured waves. Aggregate throughput is total generated tokens divided by time to the last client completion from the first start. Latency is the maximum client time to first token, including queueing. The preview uses coordinate-wise medians over five repetitions. The first two target repetitions supply probe medians and the last three supply scoring medians. The prompt rounds displayed measurements to two decimals. Test uses the underlying probe medians.
+
+\begin{results}
+\tcap{Serving configurations as (batch size, microbatch size, parallel slots). Flash attention was disabled. The two menus recombine the same marginal values.}{tab:menus}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rll@{}}
+\toprule
+Slots & Menu A & Menu B\\\midrule
+1 & (512, 128, 1), (2048, 512, 1) & (512, 256, 1), (1024, 512, 1)\\
+2 & (1024, 256, 2), (1024, 512, 2) & (1024, 128, 2), (2048, 512, 2)\\
+4 & (2048, 512, 4), (512, 128, 4) & (2048, 128, 4), (512, 512, 4)\\\bottomrule
+\end{tabular*}
+\end{results}
+Of the initial waves, three had client start spreads above 5 ms. All three were training targets and exceeded 50 ms, with a maximum of 305.29 ms. All were retained. The second pass used a new prompt seed and three fresh target waves for each of $7\times12\times36=3{,}024$ AMD test cells, for 9,072 waves. Maximum spread was 3.69 ms. Absolute relative changes had medians of 1.68\% for throughput and 1.83\% for latency. Changes exceeded 10\% in 525 and 542 cells, respectively.
+
+\subsection{Execution changes}
+The 78 jobs comprise six legacy fits, two frozen bases, 60 menu A fits and ten 1.5B menu B fits. The RTX 3080 ran 25 jobs including the bases, RX 7900 XTX cards ran 20, Radeon VII cards ran 13, and A100s ran 20. These counts refer to the committed artifacts. Interrupted fits restarted, and a nonfinite-gradient attempt failed before a later successful fit. The evidence does not contain a full history of attempts.
+
+The two arms for primary seed 101 ran on the RTX 3080. Seeds 202, 303 and 404 used RX 7900 XTX cards. For 505, EU used an A100 PCIe and Terminal used an A100 SXM4. All reverse-menu jobs used A100s. Their evaluation first tried larger batches. For all 20 A100 jobs the drift check caused a return to batch 16. These checks guard recorded scores within a runtime. They do not establish equivalence between CUDA and ROCm. Seed and hardware effects cannot be separated from this allocation.
+
+\clearpage
+\section{Reproduction and checks}
+\subsection{Fitting and controls}
+All extended fits use two epochs, LoRA rank 8 and scale parameter 16 on query and value projections, zero dropout, AdamW with learning rate $10^{-4}$ and zero weight decay, and gradient norm clipping at 1. Batches of two accumulate over four steps for 672 updates per fit. The checkpoints have 540,672 and 1,089,536 trainable parameters. We use BF16 base weights. Radeon VII expands linear operations to FP32. The NVIDIA runs used PyTorch 2.8.0 with CUDA 12.8. XTX used PyTorch 2.8.0 with ROCm 6.4 and VII used 2.6.0 with ROCm 6.2.4. The per-fit records specify the runtime versions.
+
+Training independently samples Ask fees from $\{0.3,1.5,6,20\}$ and Test fees from $\{0.6,4,9,20\}$ points. Margin strata use absolute expected gaps cut at 0.5, 1.5, 4, 10, 25 and 50 points. Reversals are sampled without replacement within strata. In seed order 101, 202, 303, 404, 505 the numbers reversed are 439, 450, 447, 433, 464. Random relocates 363, 368, 375, 375, 385. Margin relocates 364, 361, 360, 365, 374. Matched relocates 196, 205, 197, 195, 196. The archive names EU \code{counterfactual} and Matched \code{composition}.
+
+The preview value-of-information rule assumes preview performance transfers perfectly and compares prior-weighted normalized immediate utilities with $1-c_{\rm ask}$. Ridge standardizes train-only public features and estimates changes from Keep with nine targets per candidate, including Ask and Test at four fees each. It uses squared loss and penalty 0.03 on slopes, interpolates between prices and extrapolates to zero. Its extra supervision makes it an engineering comparison.
+
+\subsection{Letters, verification and scope}
+Each extended policy scores 4,608 default prompts, 4,608 cyclic remappings and eight new prices on 1,152 contexts, for 18,432 prompts. Moving each action three positions changes the semantic choice on 37.44\% of primary EU decisions and 55.79\% of Terminal decisions. At 0.5B the corresponding rates are 90.18\% and 100\%. Remapping changes both location and token association \citep{wei}. Post hoc, remapped 1.5B regrets are 9.35 and 15.22 points. Stable means can conceal substantial changes in individual actions.
+
+The companion archive supports CPU replay from wave records, training labels and logits. An independent program reconstructs the primary comparison and remeasurement from request timings and stored assignments. A supplement in Lean 4.19~\citep{lean} proves the permutation and regret identities and checks integer certificates for the observed and reassigned gaps. Its executable reconstructs 10,080 choices in 1,260 paired cells using the binary64 utilities and logits. This checks arithmetic conditional on archived inputs. It cannot verify data collection, model training or bootstrap coverage. Adapter hashes are included, weights are omitted.
+
+\lead{Disclosure.} The study uses synthetic requests and simulated constraints. OpenAI ChatGPT assisted with experimental design, implementation, analysis, Lean formalization, figures and manuscript drafting. The evidence includes a local analysis plan. The broader shuffle, direct-switch substitution, restricted ranking, hardware exclusion and remapped regret analyses are exploratory.%
+\ifx\artifactdoi\empty\else\space The companion materials are archived at \href{https://doi.org/\artifactdoi}{\texttt{\artifactdoi}}.\fi
+
+\clearpage
+\begingroup
+\small
+\setlength{\bibsep}{7pt plus 1pt minus 1pt}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\endgroup
+\end{document}

@@ -1,0 +1,110 @@
+{
+  "A100_evaluation": {
+    "batch 16": 20,
+    "retried_after_drift": 20
+  },
+  "fit_devices": {
+    "AMD Radeon VII": 13,
+    "NVIDIA A100 80GB PCIe": 8,
+    "NVIDIA A100-SXM4-80GB": 12,
+    "NVIDIA GeForce RTX 3080": 25,
+    "Radeon RX 7900 XTX": 20
+  },
+  "post_hoc_conflict_control": {
+    "correct": 1145,
+    "incorrect": 5,
+    "n_cases_with_pairs": 430,
+    "n_pairs": 1410,
+    "score": 0.9042553191489362,
+    "tie": 260
+  },
+  "post_hoc_neither_is_deploy": {
+    "agreement": {
+      "composition": 0.4774590163934426,
+      "counterfactual": 0.46967213114754097,
+      "terminal": 0.4737704918032787,
+      "win": 0.444672131147541
+    },
+    "n_blocks": 33,
+    "n_cases": 166,
+    "n_pairs": 244
+  },
+  "primary": {
+    "by_seed": {
+      "101": -0.08995287363895071,
+      "202": -0.03829458976274724,
+      "303": -0.031563620730268895,
+      "404": -0.08426372692162304,
+      "505": -0.03642641528768157
+    },
+    "crossed_hi": -0.03287710870536299,
+    "crossed_lo": -0.08226127114371211,
+    "estimate": -0.05610024526825429,
+    "hi": -0.04578172763561691,
+    "lo": -0.06650035806894072,
+    "negative_blocks": 33,
+    "post_hoc_exclude_505": -0.06101870276339747
+  },
+  "primary_scope": {
+    "composition": {
+      "conflict_agreement": 0.8482269503546099,
+      "direct_deploy": 5,
+      "expected_regret": 0.0904901439062958,
+      "n_predictions": 5040,
+      "post_hoc_regret_above_keep": {
+        "ask": 0.014516814941811458,
+        "deploy": 0.0004411130175026223,
+        "keep": 0.0,
+        "test": 0.003154648140598432
+      },
+      "post_hoc_remap_regret": 0.09723669719653376,
+      "remap_flip": 0.4623015873015873,
+      "shuffled_regret": 0.0910123866813188
+    },
+    "counterfactual": {
+      "conflict_agreement": 0.8563829787234043,
+      "direct_deploy": 1,
+      "expected_regret": 0.09351073032175523,
+      "n_predictions": 5040,
+      "post_hoc_regret_above_keep": {
+        "ask": 0.01739074648103511,
+        "deploy": 0.00017379444302485626,
+        "keep": 0.0,
+        "test": 0.0035686215913119904
+      },
+      "post_hoc_remap_regret": 0.09353696097898943,
+      "remap_flip": 0.3744047619047619,
+      "shuffled_regret": 0.09119776450872759
+    },
+    "terminal": {
+      "conflict_agreement": 0.530354609929078,
+      "direct_deploy": 769,
+      "expected_regret": 0.14961097559000955,
+      "n_predictions": 5040,
+      "post_hoc_regret_above_keep": {
+        "ask": 0.015428569807008045,
+        "deploy": 0.060338071940905076,
+        "keep": 0.0,
+        "test": 0.0014667660357131724
+      },
+      "post_hoc_remap_regret": 0.15219946993091368,
+      "remap_flip": 0.557936507936508,
+      "shuffled_regret": 0.14646100569356316
+    },
+    "win": {
+      "conflict_agreement": 0.3951063829787234,
+      "direct_deploy": 1811,
+      "expected_regret": 0.21758639999410043,
+      "n_predictions": 5040,
+      "post_hoc_regret_above_keep": {
+        "ask": 0.005910076746500977,
+        "deploy": 0.13796980239738726,
+        "keep": 0.0,
+        "test": 0.0013289530438288192
+      },
+      "post_hoc_remap_regret": 0.224759750622208,
+      "remap_flip": 0.518452380952381,
+      "shuffled_regret": 0.2169721831956838
+    }
+  }
+}

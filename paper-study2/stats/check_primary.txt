@@ -1,0 +1,33 @@
+Verified 390 member checksums.
+Reconstructed 19,656 menu-B test waves, including remeasurement.
+
+TEST  1.5B, capacity, menu B, default fees
+  counterfactual regret 0.093510730   shuffled 0.091197765   assignment gain -0.002312966
+    keep 747  ship1 1  ship2 0  probe1 469  probe2 323  ask 3500
+  terminal       regret 0.149610976   shuffled 0.146461006   assignment gain -0.003149970
+    keep 1153  ship1 481  ship2 288  probe1 238  probe2 141  ask 2739
+  CF - terminal expected_regret           -0.056100245  [-0.066500358, -0.045781728]
+    crossed range [-0.082261271, -0.032877109]
+    101 -0.089952874  202 -0.038294590  303 -0.031563621  404 -0.084263727  505 -0.036426415
+    33/36 negative blocks   leave-one-out [-0.058159637, -0.054579068]
+  CF - terminal assignment_gain           +0.000837004  [-0.005854685, +0.007515454]
+  CF - terminal ask_answer_gain           +0.002604518  [+0.001475683, +0.003813146]
+  CF - terminal regret                    -0.053175046  [-0.065541484, -0.041958622]
+  CF - terminal violation                 -0.052777778  [-0.062900794, -0.043370040]
+  CF - terminal expected_regret_avg_ties  -0.055415839  [-0.065527262, -0.045391851]
+  Regret difference -0.056100245 = shuffled difference -0.055263241 - assignment difference (+0.000837004)
+
+CONFIRMATION  1.5B, capacity, menu B, default fees
+  counterfactual regret 0.108304841   shuffled 0.105742155   assignment gain -0.002562686
+    keep 747  ship1 1  ship2 0  probe1 469  probe2 323  ask 3500
+  terminal       regret 0.157936115   shuffled 0.156962130   assignment gain -0.000973985
+    keep 1153  ship1 481  ship2 288  probe1 238  probe2 141  ask 2739
+  CF - terminal expected_regret           -0.049631274  [-0.059282025, -0.039949561]
+  CF - terminal assignment_gain           -0.001588701  [-0.008114096, +0.004427403]
+  CF - terminal ask_answer_gain           +0.002361188  [+0.001459930, +0.003363815]
+  CF - terminal regret                    -0.047720046  [-0.058026176, -0.037643217]
+  CF - terminal violation                 -0.048531746  [-0.058294643, -0.039441468]
+  CF - terminal expected_regret_avg_ties  -0.049097756  [-0.058542820, -0.039825191]
+  Regret difference -0.049631274 = shuffled difference -0.051219975 - assignment difference (-0.001588701)
+
+PASS. Both passes, ten fitted policies, all matched block rows and twelve contrasts agree.

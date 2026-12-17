@@ -1,0 +1,118 @@
+\begin{thebibliography}{14}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Rafailov et~al.(2023)Rafailov, Sharma, Mitchell, Manning, Ermon, and
+  Finn]{dpo}
+Rafael Rafailov, Archit Sharma, Eric Mitchell, Christopher~D. Manning, Stefano
+  Ermon, and Chelsea Finn.
+\newblock Direct preference optimization: Your language model is secretly a
+  reward model.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~36, 2023.
+\newblock URL \url{https://arxiv.org/abs/2305.18290}.
+
+\bibitem[Siththaranjan et~al.(2024)Siththaranjan, Laidlaw, and
+  Hadfield-Menell]{dpl}
+Anand Siththaranjan, Cassidy Laidlaw, and Dylan Hadfield-Menell.
+\newblock Distributional preference learning: Understanding and accounting for
+  hidden context in {RLHF}.
+\newblock In \emph{International Conference on Learning Representations}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2312.08358}.
+
+\bibitem[Shirali et~al.(2025)Shirali, Nasr-Esfahany, Alomar, Mirtaheri, Abebe,
+  and Procaccia]{heterogeneous}
+Ali Shirali, Arash Nasr-Esfahany, Abdullah Alomar, Parsa Mirtaheri, Rediet
+  Abebe, and Ariel~D. Procaccia.
+\newblock Direct alignment with heterogeneous preferences.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~38, 2025.
+\newblock URL \url{https://arxiv.org/abs/2502.16320}.
+
+\bibitem[Ray~Chowdhury et~al.(2024)Ray~Chowdhury, Kini, and Natarajan]{robust}
+Sayak Ray~Chowdhury, Anush Kini, and Nagarajan Natarajan.
+\newblock Provably robust {DPO}: Aligning language models with noisy feedback.
+\newblock In \emph{Proceedings of the 41st International Conference on Machine
+  Learning}, volume 235 of \emph{PMLR}, pages 42258--42274, 2024.
+\newblock URL \url{https://proceedings.mlr.press/v235/ray-chowdhury24a.html}.
+
+\bibitem[Mozannar and Sontag(2020)]{defer}
+Hussein Mozannar and David Sontag.
+\newblock Consistent estimators for learning to defer to an expert.
+\newblock In \emph{Proceedings of the 37th International Conference on Machine
+  Learning}, volume 119 of \emph{PMLR}, pages 7076--7087, 2020.
+\newblock URL \url{https://proceedings.mlr.press/v119/mozannar20b.html}.
+
+\bibitem[Dong et~al.(2026)Dong, Hu, Hui, Zhang, Vuli{\'c}, Bobu, and
+  Collier]{voi}
+Yijiang~River Dong, Tiancheng Hu, Zheng Hui, Caiqi Zhang, Ivan Vuli{\'c},
+  Andreea Bobu, and Nigel Collier.
+\newblock Value of information: A framework for human--agent communication.
+\newblock In \emph{Proceedings of the 64th Annual Meeting of the Association
+  for Computational Linguistics}, pages 42879--42896, 2026.
+\newblock \doi{10.18653/v1/2026.acl-long.1987}.
+
+\bibitem[Li et~al.(2026)Li, Wu, and Meng]{cigask}
+Yunxiang Li, Xixin Wu, and Helen~M. Meng.
+\newblock When and how should an agent clarify? {CIGAsk}: Teaching {LLM}s to
+  clarify via counterfactual information gain.
+\newblock In \emph{Findings of the Association for Computational Linguistics:
+  EMNLP 2026}, pages 6634--6646, 2026.
+\newblock \doi{10.18653/2026.findings-emnlp.314}.
+
+\bibitem[Liu et~al.(2026)Liu, Qian, Su, Zong, Huang, He, and Fung]{costbench}
+Jiayu Liu, Cheng Qian, Zhaochen Su, Qing Zong, Shijue Huang, Bingxiang He, and
+  Yi~R. Fung.
+\newblock {CostBench}: Evaluating multi-turn cost-optimal planning and
+  adaptation in dynamic environments for {LLM} tool-use agents.
+\newblock In \emph{Proceedings of the 64th Annual Meeting of the Association
+  for Computational Linguistics}, pages 12826--12858, 2026.
+\newblock \doi{10.18653/v1/2026.acl-long.584}.
+
+\bibitem[Imai and Li(2023)]{imai}
+Kosuke Imai and Michael~Lingzhi Li.
+\newblock Experimental evaluation of individualized treatment rules.
+\newblock \emph{Journal of the American Statistical Association}, 118\penalty0
+  (541):\penalty0 242--256, 2023.
+\newblock \doi{10.1080/01621459.2021.1923511}.
+
+\bibitem[{Qwen Team}(2024)]{qwen}
+{Qwen Team}.
+\newblock {Qwen2.5} technical report.
+\newblock arXiv:2412.15115, 2024.
+\newblock URL \url{https://arxiv.org/abs/2412.15115}.
+
+\bibitem[Hu et~al.(2022)Hu, Shen, Wallis, Allen-Zhu, Li, Wang, Wang, and
+  Chen]{lora}
+Edward~J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean
+  Wang, Lu~Wang, and Weizhu Chen.
+\newblock {LoRA}: Low-rank adaptation of large language models.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+\newblock URL \url{https://arxiv.org/abs/2106.09685}.
+
+\bibitem[Miller(2024)]{miller}
+Evan Miller.
+\newblock Adding error bars to evals: A statistical approach to language model
+  evaluations.
+\newblock arXiv:2411.00640, 2024.
+\newblock URL \url{https://arxiv.org/abs/2411.00640}.
+
+\bibitem[Wei et~al.(2024)Wei, Wu, Huang, and Chen]{wei}
+Sheng-Lun Wei, Cheng-Kuang Wu, Hen-Hsen Huang, and Hsin-Hsi Chen.
+\newblock Unveiling selection biases: Exploring order and token sensitivity in
+  large language models.
+\newblock In \emph{Findings of the Association for Computational Linguistics:
+  ACL 2024}, pages 5598--5621, 2024.
+\newblock \doi{10.18653/v1/2024.findings-acl.333}.
+
+\bibitem[de~Moura and Ullrich(2021)]{lean}
+Leonardo de~Moura and Sebastian Ullrich.
+\newblock The {Lean 4} theorem prover and programming language.
+\newblock In \emph{Automated Deduction -- CADE 28}, volume 12699 of
+  \emph{LNCS}, pages 625--635. Springer, 2021.
+\newblock \doi{10.1007/978-3-030-79876-5_37}.
+
+\end{thebibliography}

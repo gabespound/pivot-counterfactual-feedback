@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "Please cite the accompanying PIVOT2 preprint and the version of the evidence used."
+title: "Do expected-utility labels teach a policy when to seek information?"
+authors:
+  - family-names: Spound
+    given-names: Gabe
+type: software
+keywords:
+  - preference learning
+  - value of information
+  - GPU inference
+  - reproducibility

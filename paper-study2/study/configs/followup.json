@@ -1,0 +1,996 @@
+{
+  "profile": "study2",
+  "seed": 82524,
+  "configs": [
+    {
+      "name": "cfg0",
+      "batch": 512,
+      "ubatch": 128,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "cfg1",
+      "batch": 1024,
+      "ubatch": 256,
+      "lanes": 2,
+      "flash": "off"
+    },
+    {
+      "name": "cfg2",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "cfg3",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "cfg4",
+      "batch": 512,
+      "ubatch": 128,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "cfg5",
+      "batch": 1024,
+      "ubatch": 512,
+      "lanes": 2,
+      "flash": "off"
+    },
+    {
+      "name": "new0",
+      "batch": 512,
+      "ubatch": 256,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "new1",
+      "batch": 1024,
+      "ubatch": 128,
+      "lanes": 2,
+      "flash": "off"
+    },
+    {
+      "name": "new2",
+      "batch": 2048,
+      "ubatch": 128,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "new3",
+      "batch": 1024,
+      "ubatch": 512,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "new4",
+      "batch": 512,
+      "ubatch": 512,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "new5",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 2,
+      "flash": "off"
+    }
+  ],
+  "repeats": 5,
+  "probe_reps": 2,
+  "cases_per_cell": 8,
+  "seeds": [
+    101,
+    202,
+    303,
+    404,
+    505
+  ],
+  "limits": [
+    1.05,
+    2.0
+  ],
+  "ask_cost": 0.015,
+  "probe_cost": 0.04,
+  "bootstrap": 5000,
+  "adapter": {
+    "epochs": 2,
+    "batch_size": 2,
+    "eval_batch_size": 16,
+    "accum": 4,
+    "lr": 0.0001,
+    "max_length": 1536,
+    "rank": 8,
+    "alpha": 16,
+    "beta": 0.2
+  },
+  "blocks": [
+    {
+      "split": "train",
+      "preview": [
+        168,
+        72,
+        1
+      ],
+      "target": [
+        1304,
+        56,
+        1
+      ],
+      "name": "w00"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2392,
+        64,
+        2
+      ],
+      "target": [
+        1368,
+        56,
+        3
+      ],
+      "name": "w01"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2184,
+        64,
+        4
+      ],
+      "target": [
+        2328,
+        72,
+        3
+      ],
+      "name": "w02"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1208,
+        64,
+        3
+      ],
+      "target": [
+        1000,
+        56,
+        5
+      ],
+      "name": "w03"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2024,
+        48,
+        1
+      ],
+      "target": [
+        1608,
+        48,
+        1
+      ],
+      "name": "w04"
+    },
+    {
+      "split": "test",
+      "preview": [
+        824,
+        64,
+        1
+      ],
+      "target": [
+        1640,
+        48,
+        4
+      ],
+      "name": "w05"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1752,
+        72,
+        1
+      ],
+      "target": [
+        840,
+        24,
+        5
+      ],
+      "name": "w06"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2264,
+        24,
+        4
+      ],
+      "target": [
+        1944,
+        48,
+        2
+      ],
+      "name": "w07"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1480,
+        48,
+        2
+      ],
+      "target": [
+        632,
+        56,
+        5
+      ],
+      "name": "w08"
+    },
+    {
+      "split": "train",
+      "preview": [
+        600,
+        32,
+        3
+      ],
+      "target": [
+        1112,
+        24,
+        2
+      ],
+      "name": "w09"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2152,
+        64,
+        2
+      ],
+      "target": [
+        1592,
+        56,
+        3
+      ],
+      "name": "w10"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1080,
+        24,
+        1
+      ],
+      "target": [
+        744,
+        64,
+        2
+      ],
+      "name": "w11"
+    },
+    {
+      "split": "train",
+      "preview": [
+        968,
+        32,
+        4
+      ],
+      "target": [
+        1864,
+        56,
+        6
+      ],
+      "name": "w12"
+    },
+    {
+      "split": "test",
+      "preview": [
+        328,
+        64,
+        4
+      ],
+      "target": [
+        856,
+        48,
+        3
+      ],
+      "name": "w13"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1160,
+        24,
+        2
+      ],
+      "target": [
+        2200,
+        64,
+        1
+      ],
+      "name": "w14"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1496,
+        32,
+        2
+      ],
+      "target": [
+        1976,
+        64,
+        6
+      ],
+      "name": "w15"
+    },
+    {
+      "split": "test",
+      "preview": [
+        344,
+        64,
+        1
+      ],
+      "target": [
+        952,
+        56,
+        6
+      ],
+      "name": "w16"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2312,
+        48,
+        2
+      ],
+      "target": [
+        200,
+        48,
+        4
+      ],
+      "name": "w17"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2040,
+        48,
+        3
+      ],
+      "target": [
+        2120,
+        72,
+        4
+      ],
+      "name": "w18"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1656,
+        24,
+        4
+      ],
+      "target": [
+        568,
+        48,
+        1
+      ],
+      "name": "w19"
+    },
+    {
+      "split": "train",
+      "preview": [
+        184,
+        32,
+        2
+      ],
+      "target": [
+        1096,
+        40,
+        4
+      ],
+      "name": "w20"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1016,
+        56,
+        1
+      ],
+      "target": [
+        440,
+        40,
+        4
+      ],
+      "name": "w21"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1992,
+        40,
+        4
+      ],
+      "target": [
+        1416,
+        56,
+        1
+      ],
+      "name": "w22"
+    },
+    {
+      "split": "test",
+      "preview": [
+        392,
+        40,
+        2
+      ],
+      "target": [
+        280,
+        24,
+        2
+      ],
+      "name": "w23"
+    },
+    {
+      "split": "test",
+      "preview": [
+        792,
+        72,
+        4
+      ],
+      "target": [
+        2456,
+        64,
+        6
+      ],
+      "name": "w24"
+    },
+    {
+      "split": "test",
+      "preview": [
+        488,
+        48,
+        3
+      ],
+      "target": [
+        2344,
+        24,
+        5
+      ],
+      "name": "w25"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1880,
+        64,
+        3
+      ],
+      "target": [
+        424,
+        64,
+        2
+      ],
+      "name": "w26"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2360,
+        64,
+        3
+      ],
+      "target": [
+        872,
+        56,
+        4
+      ],
+      "name": "w27"
+    },
+    {
+      "split": "test",
+      "preview": [
+        648,
+        56,
+        1
+      ],
+      "target": [
+        696,
+        24,
+        1
+      ],
+      "name": "w28"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1176,
+        64,
+        3
+      ],
+      "target": [
+        232,
+        56,
+        6
+      ],
+      "name": "w29"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1544,
+        24,
+        3
+      ],
+      "target": [
+        552,
+        56,
+        5
+      ],
+      "name": "w30"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1336,
+        72,
+        1
+      ],
+      "target": [
+        1784,
+        72,
+        2
+      ],
+      "name": "w31"
+    },
+    {
+      "split": "test",
+      "preview": [
+        616,
+        64,
+        4
+      ],
+      "target": [
+        1192,
+        24,
+        6
+      ],
+      "name": "w32"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2440,
+        48,
+        3
+      ],
+      "target": [
+        1848,
+        64,
+        3
+      ],
+      "name": "w33"
+    },
+    {
+      "split": "test",
+      "preview": [
+        296,
+        40,
+        1
+      ],
+      "target": [
+        1720,
+        32,
+        2
+      ],
+      "name": "w34"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1704,
+        24,
+        2
+      ],
+      "target": [
+        536,
+        64,
+        2
+      ],
+      "name": "w35"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2216,
+        56,
+        3
+      ],
+      "target": [
+        2136,
+        64,
+        6
+      ],
+      "name": "w36"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1240,
+        56,
+        3
+      ],
+      "target": [
+        1528,
+        32,
+        3
+      ],
+      "name": "w37"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1512,
+        48,
+        3
+      ],
+      "target": [
+        520,
+        72,
+        3
+      ],
+      "name": "w38"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1800,
+        24,
+        4
+      ],
+      "target": [
+        1432,
+        48,
+        3
+      ],
+      "name": "w39"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1288,
+        72,
+        1
+      ],
+      "target": [
+        680,
+        48,
+        6
+      ],
+      "name": "w40"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2280,
+        48,
+        2
+      ],
+      "target": [
+        264,
+        56,
+        4
+      ],
+      "name": "w41"
+    },
+    {
+      "split": "test",
+      "preview": [
+        472,
+        64,
+        1
+      ],
+      "target": [
+        248,
+        72,
+        5
+      ],
+      "name": "w42"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1384,
+        24,
+        4
+      ],
+      "target": [
+        1448,
+        56,
+        5
+      ],
+      "name": "w43"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2408,
+        40,
+        2
+      ],
+      "target": [
+        936,
+        24,
+        6
+      ],
+      "name": "w44"
+    },
+    {
+      "split": "test",
+      "preview": [
+        728,
+        32,
+        4
+      ],
+      "target": [
+        216,
+        48,
+        5
+      ],
+      "name": "w45"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2168,
+        72,
+        2
+      ],
+      "target": [
+        1320,
+        56,
+        2
+      ],
+      "name": "w46"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2248,
+        40,
+        3
+      ],
+      "target": [
+        1816,
+        64,
+        1
+      ],
+      "name": "w47"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1736,
+        24,
+        4
+      ],
+      "target": [
+        1768,
+        32,
+        4
+      ],
+      "name": "w48"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1624,
+        40,
+        2
+      ],
+      "target": [
+        888,
+        32,
+        5
+      ],
+      "name": "w49"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2424,
+        56,
+        2
+      ],
+      "target": [
+        408,
+        48,
+        1
+      ],
+      "name": "w50"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1032,
+        64,
+        4
+      ],
+      "target": [
+        1144,
+        32,
+        5
+      ],
+      "name": "w51"
+    },
+    {
+      "split": "train",
+      "preview": [
+        1928,
+        40,
+        4
+      ],
+      "target": [
+        1464,
+        40,
+        4
+      ],
+      "name": "w52"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2232,
+        48,
+        3
+      ],
+      "target": [
+        2056,
+        48,
+        1
+      ],
+      "name": "w53"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1048,
+        40,
+        1
+      ],
+      "target": [
+        312,
+        64,
+        6
+      ],
+      "name": "w54"
+    },
+    {
+      "split": "test",
+      "preview": [
+        2088,
+        40,
+        1
+      ],
+      "target": [
+        904,
+        40,
+        3
+      ],
+      "name": "w55"
+    },
+    {
+      "split": "train",
+      "preview": [
+        2072,
+        64,
+        3
+      ],
+      "target": [
+        376,
+        56,
+        1
+      ],
+      "name": "w56"
+    },
+    {
+      "split": "test",
+      "preview": [
+        504,
+        64,
+        4
+      ],
+      "target": [
+        664,
+        24,
+        2
+      ],
+      "name": "w57"
+    },
+    {
+      "split": "train",
+      "preview": [
+        456,
+        24,
+        1
+      ],
+      "target": [
+        2296,
+        64,
+        3
+      ],
+      "name": "w58"
+    },
+    {
+      "split": "test",
+      "preview": [
+        1912,
+        32,
+        2
+      ],
+      "target": [
+        2008,
+        32,
+        4
+      ],
+      "name": "w59"
+    }
+  ],
+  "sizes": [
+    "0.5B",
+    "1.5B"
+  ],
+  "train_prices": [
+    [
+      0.003,
+      0.015,
+      0.06,
+      0.2
+    ],
+    [
+      0.006,
+      0.04,
+      0.09,
+      0.2
+    ]
+  ],
+  "eval_prices": [
+    [
+      0,
+      0.015,
+      0.16
+    ],
+    [
+      0,
+      0.04,
+      0.16
+    ]
+  ],
+  "priors": [
+    0.2,
+    0.4,
+    0.6,
+    0.8
+  ]
+}

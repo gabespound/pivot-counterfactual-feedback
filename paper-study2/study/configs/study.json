@@ -1,0 +1,412 @@
+{
+  "profile": "study",
+  "seed": 67391,
+  "configs": [
+    {
+      "name": "cfg0",
+      "batch": 512,
+      "ubatch": 128,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "cfg1",
+      "batch": 1024,
+      "ubatch": 256,
+      "lanes": 2,
+      "flash": "off"
+    },
+    {
+      "name": "cfg2",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "cfg3",
+      "batch": 2048,
+      "ubatch": 512,
+      "lanes": 1,
+      "flash": "off"
+    },
+    {
+      "name": "cfg4",
+      "batch": 512,
+      "ubatch": 128,
+      "lanes": 4,
+      "flash": "off"
+    },
+    {
+      "name": "cfg5",
+      "batch": 1024,
+      "ubatch": 512,
+      "lanes": 2,
+      "flash": "off"
+    }
+  ],
+  "repeats": 5,
+  "probe_reps": 2,
+  "cases_per_cell": 16,
+  "seeds": [
+    101,
+    202,
+    303
+  ],
+  "limits": [
+    1.05,
+    2.0
+  ],
+  "ask_cost": 0.015,
+  "probe_cost": 0.04,
+  "bootstrap": 2000,
+  "adapter": {
+    "epochs": 2,
+    "batch_size": 2,
+    "eval_batch_size": 4,
+    "accum": 4,
+    "lr": 0.0001,
+    "max_length": 1536,
+    "rank": 8,
+    "alpha": 16,
+    "beta": 0.2
+  },
+  "blocks": [
+    {
+      "name": "b06",
+      "split": "train",
+      "preview": [
+        160,
+        24,
+        1
+      ],
+      "target": [
+        256,
+        72,
+        4
+      ]
+    },
+    {
+      "name": "b07",
+      "split": "test",
+      "preview": [
+        272,
+        48,
+        2
+      ],
+      "target": [
+        368,
+        32,
+        1
+      ]
+    },
+    {
+      "name": "b08",
+      "split": "train",
+      "preview": [
+        384,
+        72,
+        3
+      ],
+      "target": [
+        480,
+        32,
+        2
+      ]
+    },
+    {
+      "name": "b09",
+      "split": "test",
+      "preview": [
+        496,
+        32,
+        4
+      ],
+      "target": [
+        592,
+        64,
+        6
+      ]
+    },
+    {
+      "name": "b10",
+      "split": "train",
+      "preview": [
+        608,
+        24,
+        1
+      ],
+      "target": [
+        704,
+        24,
+        3
+      ]
+    },
+    {
+      "name": "b11",
+      "split": "test",
+      "preview": [
+        720,
+        48,
+        2
+      ],
+      "target": [
+        816,
+        72,
+        5
+      ]
+    },
+    {
+      "name": "b12",
+      "split": "test",
+      "preview": [
+        832,
+        72,
+        3
+      ],
+      "target": [
+        928,
+        32,
+        4
+      ]
+    },
+    {
+      "name": "b13",
+      "split": "train",
+      "preview": [
+        944,
+        32,
+        4
+      ],
+      "target": [
+        1040,
+        32,
+        1
+      ]
+    },
+    {
+      "name": "b14",
+      "split": "test",
+      "preview": [
+        1056,
+        24,
+        1
+      ],
+      "target": [
+        1152,
+        64,
+        2
+      ]
+    },
+    {
+      "name": "b15",
+      "split": "train",
+      "preview": [
+        1168,
+        48,
+        2
+      ],
+      "target": [
+        1264,
+        24,
+        6
+      ]
+    },
+    {
+      "name": "b16",
+      "split": "test",
+      "preview": [
+        1280,
+        72,
+        3
+      ],
+      "target": [
+        1376,
+        72,
+        3
+      ]
+    },
+    {
+      "name": "b17",
+      "split": "train",
+      "preview": [
+        1392,
+        32,
+        4
+      ],
+      "target": [
+        1488,
+        32,
+        5
+      ]
+    },
+    {
+      "name": "b18",
+      "split": "test",
+      "preview": [
+        1504,
+        24,
+        1
+      ],
+      "target": [
+        1600,
+        32,
+        4
+      ]
+    },
+    {
+      "name": "b19",
+      "split": "train",
+      "preview": [
+        1616,
+        48,
+        2
+      ],
+      "target": [
+        1712,
+        64,
+        1
+      ]
+    },
+    {
+      "name": "b20",
+      "split": "test",
+      "preview": [
+        1728,
+        72,
+        3
+      ],
+      "target": [
+        1824,
+        24,
+        2
+      ]
+    },
+    {
+      "name": "b21",
+      "split": "train",
+      "preview": [
+        1840,
+        32,
+        4
+      ],
+      "target": [
+        1936,
+        72,
+        6
+      ]
+    },
+    {
+      "name": "b22",
+      "split": "test",
+      "preview": [
+        1952,
+        24,
+        1
+      ],
+      "target": [
+        2048,
+        32,
+        3
+      ]
+    },
+    {
+      "name": "b23",
+      "split": "train",
+      "preview": [
+        2064,
+        48,
+        2
+      ],
+      "target": [
+        2160,
+        32,
+        5
+      ]
+    },
+    {
+      "name": "b24",
+      "split": "train",
+      "preview": [
+        2176,
+        72,
+        3
+      ],
+      "target": [
+        2272,
+        64,
+        4
+      ]
+    },
+    {
+      "name": "b25",
+      "split": "test",
+      "preview": [
+        2288,
+        32,
+        4
+      ],
+      "target": [
+        2384,
+        24,
+        1
+      ]
+    },
+    {
+      "name": "b26",
+      "split": "train",
+      "preview": [
+        2400,
+        24,
+        1
+      ],
+      "target": [
+        2496,
+        72,
+        2
+      ]
+    },
+    {
+      "name": "b27",
+      "split": "test",
+      "preview": [
+        2512,
+        48,
+        2
+      ],
+      "target": [
+        2608,
+        32,
+        6
+      ]
+    },
+    {
+      "name": "b28",
+      "split": "train",
+      "preview": [
+        2624,
+        72,
+        3
+      ],
+      "target": [
+        2720,
+        32,
+        3
+      ]
+    },
+    {
+      "name": "b29",
+      "split": "test",
+      "preview": [
+        2736,
+        32,
+        4
+      ],
+      "target": [
+        2832,
+        64,
+        5
+      ]
+    }
+  ]
+}

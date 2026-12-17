@@ -108,3 +108,18 @@ Only the listed project data and source categories are packaged. The export incl
 A reviewer can extract the result ZIP in an empty directory and run `bash run.sh replay study` with Python 3.10+ and no ML dependencies. Use the recorded desktop Python version for strict byte-for-byte comparisons across runtimes. Replay reconstructs cases and training input digests, scores recorded policy predictions, and compares the tables and reports. Remeasurement and training require the actual hardware.
 
 Read [the study plan](docs/PROTOCOL.md) before interpreting any outcome. A null or adverse result belongs in the analysis. This is an empirical research package. Whether a paper is warranted depends on the measurements, baselines, novelty assessment and further replication.
+
+## PIVOT2 — Do expected-utility labels teach a policy when to seek information?
+
+The second study extends PIVOT across 78 model jobs, two model
+sizes, five training seeds, and 66,672 GPU measurement waves.
+
+Expected-utility feedback reduced regret by 37.5%, although
+98.5% of the improvement survived within-group action reassignment.
+
+- [Research paper](paper-study2/paper/PIVOT2.pdf)
+- [Replication instructions](paper-study2/README.md)
+- [Experimental protocol](paper-study2/study/docs/PROTOCOL.md)
+- [Lean formal verification](paper-study2/formal/README.md)
+- [Statistical results](paper-study2/stats/)
+

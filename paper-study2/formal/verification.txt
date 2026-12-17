@@ -1,0 +1,14 @@
+Lean (version 4.19.0, x86_64-unknown-linux-gnu, commit 6caaee842e94, Release)
+'Pivot.numberOfAssignments' depends on axioms: [propext]
+'Pivot.exhaustive' depends on axioms: [propext]
+'Pivot.shuffle' depends on axioms: [propext, Quot.sound]
+'Pivot.gap' depends on axioms: [propext, Quot.sound]
+'Pivot.primary_certificate' does not depend on any axioms
+'Pivot.shuffle_certificate' does not depend on any axioms
+'Pivot.point_bounds' does not depend on any axioms
+Kernel checks passed.
+Audit input manifest SHA-256 0c21ee8fcaf0a251b0ce0d431c8a484bf8ecc3d9d4a802aaef2074ce0f5298af
+Checked 5040 matched rows, 10080 choices, 1260 paired cells.
+D = 1452681095804627189760, CF = 135841270193298381176, terminal = 217337035964494376228
+Observed = -81495765771195995052, shuffled = -80279865762102355755, assignment gain = 1215900009093639297
+Exact audit passed.
