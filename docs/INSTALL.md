@@ -1,70 +1,86 @@
-# PIVOT host preparation
+# Selecting hardware and running PIVOT
 
-Use the top-level README to start a run. The commands here cover only the **inference engine and benchmark weights**. The desktop training environment is separate. Run host commands in the project root on the indicated machine. Keep each machine's `.local/` private and separate.
+Use the commands below from the repository root. The same options apply to both studies. In a standalone copy of Study 2, drop the `study2` prefix after `run.sh`.
 
-## What the installer does
-
-- Builds a single-backend `llama-server` inside the project. The AMD cluster gets Vulkan with RADV, and the desktop gets CUDA targeting compute capability 8.6. PIVOT does not require ROCm.
-- Downloads one copy of the roughly 1.12 GB benchmark GGUF per host. All seven AMD workers share their host's model file.
-- Checks pinned source and weight identities, then atomically records local paths, hashes and build metadata in `.local/host.json`. An interrupted HTTP transfer can resume from `.part` on a rerun. Interrupted builds reuse their CMake tree.
-- Leaves existing model services, drivers and system packages alone. Setup does not launch the server or select a GPU. The runner separately verifies the allowlist before measurements.
-
-Use Python 3.10+ on x86-64 Linux. First-time source setup needs HTTPS access to GitHub and Hugging Face, including the large-file CDN used by Hugging Face. It needs no API key. Use an unpacked project directory on a persistent filesystem with ample free space for the checkout, compiled objects, models and run data. Avoid a small tmpfs for builds.
-
-## GPU cluster, Ubuntu
-
-Use the account that will run the workers. It needs access to all seven AMD render nodes, the `amdgpu` driver and PCI sysfs. You need the 64-bit Mesa RADV driver, Mesa's device-select layer and `vulkaninfo`. Ubuntu's `mesa-vulkan-drivers` package normally provides both the ICD and the layer. A recent Mesa build must support selecting one physical card by PCI address even for identical cards.
-
-For Ubuntu 24.04, typical package prerequisites are shown below. These package commands are optional administrative steps for missing dependencies. PIVOT never runs them. On older distributions, use a current Vulkan SDK and Mesa stack if the distribution toolchain is too old. Some packages are in Ubuntu's Universe repository.
+## Discover and choose devices
 
 ```bash
-sudo apt-get install python3 ca-certificates git build-essential cmake libvulkan-dev glslc spirv-headers mesa-vulkan-drivers vulkan-tools
+bash run.sh devices
 ```
 
-The source build needs CMake 3.22.1 or newer. If a Vulkan SDK supplies `glslc`, ensure the program is available in the account's noninteractive SSH environment as well.
+This command lists the local inventory and exits. It does not install software, open an SSH connection, or run a benchmark. IDs such as `gpu0` are assigned at runtime. A card listed for measurement still has to pass preflight before use.
+
+| Variable | Selection |
+|---|---|
+| `PIVOT_GPUS` | Local measurement IDs, comma-separated. Defaults to the first device. Use `all` to opt in to every visible measurement device. |
+| `PIVOT_TRANSFER_GPUS` | Optional subset of those local inventory IDs. These devices supply held-out measurements only. Leave empty for a single GPU. |
+| `PIVOT_TRAIN_GPU` | One local PyTorch training device. Defaults to the first training-capable device in the measurement selection. May also be a different local device. |
+| `PIVOT_TRAIN_GPUS` | Study 2 only. A list of training devices using one PyTorch backend. Use this in place of the singular setting. |
+| `PIVOT_POLICY_PYTHON` | Python executable in a compatible external environment. Required for ROCm. |
+| `PIVOT_TRAIN_DTYPE` | `auto`, `bf16`, or `fp32`. Auto prefers native BF16 and uses FP32 on devices without that capability. |
+
+Measurement and training selectors accept inventory IDs, integer indices, full PCI addresses or CUDA UUIDs. Transfer selectors use inventory IDs or indices from their own host. The runtime respects CUDA visibility restrictions. Avoid changing masks or card order during a run. An invalid, repeated or ambiguous selector stops the run. At least one primary measurement device is required across all hosts.
+
+For example, if the inventory contains two suitable devices, the following configuration collects measurements on both, holds the second out of the training cases, and runs the optimizer on the first.
 
 ```bash
-command -v vulkaninfo
-command -v glslc
-ls -l /dev/dri/renderD*
-ls /usr/share/vulkan/implicit_layer.d/VkLayer_MESA_device_select.json
-python3 -m pivot.setup_host --role cluster --jobs 8
+export PIVOT_GPUS=0,1
+export PIVOT_TRANSFER_GPUS=1
+export PIVOT_TRAIN_GPU=0
+bash run.sh study2 plan --gpus 2 --transfer 1
+bash run.sh study2 setup
+bash run.sh study2 study --tag transfer
 ```
 
-The benchmark expects three RX 7900 XTX cards and four Radeon VII cards. A worker's `Vulkan0` means its one isolated PCI device. Duplicated ordinal labels are expected across processes. Do not hard-code seven Vulkan ordinals or override the per-worker device masks.
-
-## Desktop, CachyOS or Arch
-
-Use an existing working NVIDIA driver with `nvidia-smi`. For local compilation, install a compatible CUDA toolkit, host C++ compiler, CMake, Make and Git. Package names are `python`, `ca-certificates`, `base-devel`, `git`, `cmake`, `cuda` and `nvidia-utils`. Keep the NVIDIA userspace libraries matched to the installed driver. The installer looks for `nvcc` on PATH, then under `/opt/cuda/bin` and `/usr/local/cuda/bin`.
+For two primary devices with two compatible Study 2 trainers, use the following settings.
 
 ```bash
-command -v nvidia-smi
-python3 -m pivot.setup_host --role desktop --jobs 4
+unset PIVOT_TRANSFER_GPUS PIVOT_TRAIN_GPU
+export PIVOT_GPUS=0,1
+export PIVOT_TRAIN_GPUS=0,1
+bash run.sh study2 study --tag parallel
 ```
 
-If NVCC rejects the system compiler, select a supported host compiler with `CUDAHOSTCXX` before the first configure, or supply a CUDA-only prebuilt executable. To recover from a cached failed configuration, move the affected `.local/build-v1.1.0-desktop` directory aside and rerun with the compatible toolchain. Reduce `--jobs` if compilation exhausts system RAM.
+The training role determines where a fit runs. The measurement role determines which observations enter the dataset. A transfer device can run the optimizer without exposing its measurements to the training examples. More measurement devices increase the size of the experiment. To accelerate fits on a fixed measurement set, change only the training selection for a new run.
 
-The desktop runner checks for exactly one RTX 3080 and binds it by NVIDIA UUID. CUDA compilation uses an explicit architecture. Neither the RX 9070 XT nor an A100 has a worker role.
+## Runtime requirements
 
-## Existing servers and offline setup
+- Use Linux, Bash and Python 3.10 or later. The offline demo and standard tests use the Python standard library. Some tests open temporary loopback sockets or require the optional ML packages.
+- CUDA measurements need a compatible driver and `nvidia-smi`. Building the server also requires a CUDA toolkit with `nvcc`.
+- Vulkan measurements need a Linux render device, Mesa single-device selection through `DRI_PRIME`, `vulkaninfo` with PCI information and render permissions. Building requires Vulkan headers, shader compiler tools and SPIR-V headers.
+- At least one local device must run the policy through CUDA or ROCm PyTorch. The worker checks physical device identity and isolates one GPU per process. See [policy setup](POLICY.md). There is no automatic CPU training fallback.
+- Automatic builds require Git, CMake, Make and a C++ compiler. First setup can download llama.cpp, the benchmark GGUF, training packages and policy checkpoints. Allow disk space for build trees, caches, saved fits and reports. `PIVOT_JOBS` controls compilation parallelism.
+- Stop competing workloads on the selected GPUs before taking timings. Setup does not stop services or change drivers. The server must fully offload its layers and report a single matching device.
 
-Use a trusted executable from the same llama.cpp release, with its shared libraries available. Supply a CUDA-only build on the desktop and a Vulkan-only build on the cluster. A prebuilt executable skips compilation. Supplying both paths keeps this host preparation step offline.
+## Using your own binaries
+
+Use `PIVOT_SERVER` for a compatible llama-server or `PIVOT_SERVER_CUDA` and `PIVOT_SERVER_VULKAN` for separate executables. Use absolute paths. A custom `PIVOT_MODEL` supplies a local GGUF. Use the pinned Qwen benchmark model for direct comparisons. An alternative must support the same tokenization and chat interface and changes the experiment. Every host must supply the same model digest.
+
+The default build uses the revision recorded in `pivot/setup_host.py`. Set `PIVOT_CUDA_ARCHITECTURES` only to override CMake's CUDA build targets. `setup` provisions the selected study, while `doctor` checks existing files and device bindings. Study 2 also performs a disposable optimizer step and adapter reload on every trainer.
+
+## Optional remote measurements
+
+Leave `PIVOT_REMOTE` unset for local operation. To add a worker host, configure a trusted SSH alias with key-based access. The remote account needs Python, tar, gzip, a quiet shell and the measurement prerequisites above. The coordinator sends the Python worker modules to a private workspace, then sends the measurement plan and, for Study 1 votes, public prompts. Policy fitting stays local.
 
 ```bash
-python3 -m pivot.setup_host --role cluster --server /absolute/path/to/vulkan/llama-server --model /absolute/path/to/model.gguf
-python3 -m pivot.setup_host --role desktop --server /absolute/path/to/cuda/llama-server --model /absolute/path/to/model.gguf
+export PIVOT_REMOTE=your-ssh-alias
+ssh -o BatchMode=yes "$PIVOT_REMOTE" 'python3 --version'
+export PIVOT_REMOTE_GPUS=0
+bash run.sh study2 setup
+bash run.sh study2 study --tag remote
 ```
 
-Run only the line for the appropriate host, replacing the example paths. `--skip-build` reuses a saved server or looks for `llama-server` on PATH. Do not pass a server URL. PIVOT starts private loopback instances with different configurations. These builds need `--list-devices`, `--device`, `--fit`, `--flash-attn on|off`, `--no-cache-prompt`, `--cache-ram`, `--no-webui` and the native `/completion` API.
+Remote options use the prefix `PIVOT_REMOTE_` followed by `GPUS`, `TRANSFER_GPUS`, `SERVER`, `SERVER_CUDA`, `SERVER_VULKAN`, `MODEL` or `CUDA_ARCHITECTURES`. Paths refer to that host. The same inventory index on different hosts is valid. The coordinator assigns unique study IDs and validates the hardware, server and measurement hashes. Use a distinct physical machine for the optional SSH worker.
 
-Both hosts must use identical weights. Passing `--model` explicitly accepts a local GGUF after header and digest checks. Use the pinned weights for comparability, because a different tokenizer, context window or architecture can change the experiment. The installer cannot establish source provenance for prebuilt binaries. It records their SHA-256 values and leaves the source commit unset. Save the matching release information separately.
+## Recovery and output
 
-On rerun, cached overrides are reused and hashes rechecked. A changed cached binary or model fails validation. To switch artifacts intentionally, specify the new absolute paths and start a fresh study. If the cache path itself has a bad digest, move that file aside before retrying.
+Each project has independent `.local/`, `runs/` and `return/` directories. A run records its configuration and device layout. Keep them intact for recovery. Run the same command to reuse verified configurations and completed fits. An interrupted fit starts again. Changing a device, model or code requires a new tag. Old result bundles should be replayed using their own version of the code.
 
-## Upstream pins
+```bash
+bash run.sh status study
+bash run.sh study2 status
+bash run.sh study2 replay
+bash run.sh study2 verify return/PIVOT2-study2-results.zip
+```
 
-- [llama.cpp v1.1.0](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0), [commit 171527522610996f5f0acf12334e185156ca8f44](https://github.com/ggml-org/llama.cpp/commit/171527522610996f5f0acf12334e185156ca8f44). See the [build guide](https://github.com/ggml-org/llama.cpp/blob/v1.1.0/docs/build.md) and [server documentation](https://github.com/ggml-org/llama.cpp/blob/v1.1.0/tools/server/README.md).
-- [Qwen2.5-1.5B-Instruct, Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/dd26da440ef0330c47919d1ecae0966d24022222/qwen2.5-1.5b-instruct-q4_k_m.gguf), [upload revision dd26da440ef0330c47919d1ecae0966d24022222](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/commit/dd26da440ef0330c47919d1ecae0966d24022222). Expected file SHA-256 is `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`. This is the file digest, distinct from the Xet pointer hash.
-- [Mesa DRI_PRIME semantics](https://docs.mesa3d.org/envvars.html#envvar-DRI_PRIME), [Mesa package files on Ubuntu](https://packages.ubuntu.com/noble/amd64/mesa-vulkan-drivers/filelist) and [CUDA toolkit files on Arch](https://archlinux.org/packages/extra/x86_64/cuda/files/).
-
-The project archive excludes third-party source, binaries and weights. Their upstream licenses apply when downloaded.
+Relative paths in launcher arguments are resolved from that study's project root. For a tagged run, supply the full run name to status or replay, for example `bash run.sh study2 status study2-parallel`. Before publishing a result, inspect its manifest and generated files for any local details you do not wish to share.

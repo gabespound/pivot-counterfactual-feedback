@@ -5,7 +5,8 @@ from collections import Counter
 from copy import deepcopy
 
 from pivot import design as d
-from pivot.common import ROOT, SLOTS, read
+from pivot import layout
+from pivot.common import ROOT, read
 from pivot.experiment import decisions, training_log
 
 
@@ -34,10 +35,14 @@ class DesignTests(unittest.TestCase):
 
     def test_split_integrity_and_matched_hints(self):
         train, ev = decisions(self.cases)
-        self.assertEqual(len(train), 126)
-        self.assertEqual(len(ev), 288)
-        self.assertEqual({x["gpu"] for x in train}, set(SLOTS[:-1]))
-        self.assertTrue(all((x["gpu"] == "rtx3080") == (x["split"] == "transfer") for x in ev))
+        blocks = Counter(b["split"] for b in self.c["blocks"])
+        count = self.c["cases_per_cell"]
+        primary = set(layout.primary_ids(self.c))
+        transfer = set(layout.transfer_ids(self.c))
+        self.assertEqual(len(train), blocks["train"] * count * len(primary))
+        self.assertEqual(len(ev), 2 * blocks["test"] * count * len(primary | transfer))
+        self.assertEqual({x["gpu"] for x in train}, primary)
+        self.assertTrue(all((x["gpu"] in transfer) == (x["split"] == "transfer") for x in ev))
         index = {x["case_id"]: x for x in ev}
         for ex in ev:
             if ex["kind"] == "hint":
@@ -46,6 +51,33 @@ class DesignTests(unittest.TestCase):
             self.assertNotEqual(other["prompt"], ex["prompt"])
             for key in ["mapping", "pair", "state", "worlds", "expected"]:
                 self.assertEqual(ex[key], other[key])
+
+    def test_configurable_devices_and_holdouts(self):
+        # Device family is explicit. Never infer it from digits in a slot identifier.
+        for count, held in ((1, ()), (4, (0, 2)), (12, ())):
+            devices = [
+                dict(id=f"gpu{i}", family=f"group{i % 2}", role="transfer" if i in held else "primary")
+                for i in range(count)
+            ]
+            c = dict(self.c, devices=devices)
+            d.validate(c)
+            initial = d.synthetic(c)
+            train, ev = decisions(d.build_cases(initial, c))
+            confirmed = d.synthetic(d.confirm_config(c))
+            primary = {r["id"] for r in devices if r["role"] == "primary"}
+            test_only = {r["id"] for r in devices if r["role"] == "transfer"}
+            self.assertEqual({r["gpu"] for r in train}, primary)
+            self.assertEqual({r["gpu"] for r in ev if r["split"] == "test"}, primary)
+            self.assertEqual({r["gpu"] for r in ev if r["split"] == "transfer"}, test_only)
+            self.assertEqual({r["gpu"] for r in confirmed}, primary)
+            names = {r["id"]: r["family"] for r in devices}
+            self.assertTrue(all(r["family"] == names[r["gpu"]] for r in train + ev))
+
+    def test_invalid_device_layout(self):
+        one = dict(id="gpu0", family="generic", role="primary")
+        for devices in ([], [one, one], [dict(one, role="transfer")], [dict(one, role="bad")]):
+            with self.assertRaises(ValueError):
+                d.validate(dict(self.c, devices=devices))
 
     def test_training_access(self):
         diag = training_log(self.cases)
@@ -56,7 +88,7 @@ class DesignTests(unittest.TestCase):
             self.assertEqual(r["prompt"], s["prompt"])
             self.assertEqual(set(r), {"prompt", "choices", "chosen", "rejected"})
             self.assertEqual({r["chosen"], r["rejected"]}, {s["chosen"], s["rejected"]})
-        self.assertEqual(len(d.samples_for(self.cases, "bandit")), 126)
+        self.assertEqual(len(d.samples_for(self.cases, "bandit")), diag["training_cases"])
 
     def test_held_out_waves_cannot_change_public_prompt(self):
         data = deepcopy(self.data)
@@ -89,7 +121,7 @@ class DesignTests(unittest.TestCase):
         ex = d.episode(
             "demo",
             "test",
-            "xtx1",
+            layout.primary_ids(cfg)[0],
             cfg["blocks"][0],
             list(configs)[:3],
             configs,
@@ -114,7 +146,7 @@ class DesignTests(unittest.TestCase):
 
     def test_confirmation_does_not_redecide(self):
         cc = d.confirm_config(self.c)
-        remeasure = [r for r in d.synthetic(cc) if r["gpu"] != "rtx3080"]
+        remeasure = d.synthetic(cc)
         policy = [d.score(c, "A", "test", 0) for c in self.cases if c["split"] == "test"]
         next_pass = d.rescore_confirm(policy, self.cases, remeasure, self.c)
         self.assertTrue(any(a["reward"] != b["reward"] for a, b in zip(policy, next_pass)))

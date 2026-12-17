@@ -10,7 +10,6 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SLOTS = ["xtx1", "xtx2", "xtx3", "vii1", "vii2", "vii3", "vii4", "rtx3080"]
 
 
 def canon(x):

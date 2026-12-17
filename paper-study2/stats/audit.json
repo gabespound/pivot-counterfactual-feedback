@@ -1,14 +1,14 @@
 {
-  "A100_evaluation": {
+  "alternate_evaluation": {
     "batch 16": 20,
     "retried_after_drift": 20
   },
   "fit_devices": {
-    "AMD Radeon VII": 13,
-    "NVIDIA A100 80GB PCIe": 8,
-    "NVIDIA A100-SXM4-80GB": 12,
-    "NVIDIA GeForce RTX 3080": 25,
-    "Radeon RX 7900 XTX": 20
+    "class 1": 25,
+    "class 2": 13,
+    "class 3": 20,
+    "class 4": 8,
+    "class 5": 12
   },
   "post_hoc_conflict_control": {
     "correct": 1145,

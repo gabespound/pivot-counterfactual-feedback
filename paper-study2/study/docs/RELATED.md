@@ -1,6 +1,6 @@
 # PIVOT 2 in the research literature
 
-**Question for the paper.** When labels average over plausible constraints, does a policy learn to ask or test in the right cases, or does it simply use a profitable action more often?
+**Research question.** When labels average over plausible constraints, does a policy learn to ask or test in the right cases, or does it simply use a profitable action more often?
 
 The distinction matters because the first run’s forecast was already strong. A policy can gain by delegating more decisions to the fixed rule behind “ask” even when revealing the constraint rarely changes the deployment. The first run motivated the follow-up. Keep it separate from the new evaluation.
 
@@ -22,7 +22,7 @@ The distinction matters because the first run’s forecast was already strong. A
 
 ## Transfer and inference
 
-- Yeon, Rank and Andriushchenko (2026), [InferenceBench](https://arxiv.org/abs/2607.20468), evaluate open-ended server optimization. Younesian et al. (2026), [AgentKernelArena](https://arxiv.org/abs/2605.16819), test kernel optimization on unseen configurations. PIVOT holds out serving parameter combinations and evaluates a bounded choice among existing options. Transfer on these menus cannot establish general optimization ability.
+- Yeon, Rank and Andriushchenko (2026), [InferenceBench](https://arxiv.org/abs/2607.20468), evaluate open-ended server optimization. Younesian et al. (2026), [AgentKernelArena](https://arxiv.org/abs/2605.16819), test kernel optimization on unseen configurations. PIVOT holds out serving parameter combinations and evaluates a bounded choice among existing options. Transfer on these menus cannot establish general optimization ability. The optional device transfer comparison holds out measurement devices from the training cases. It asks a different question and requires at least one primary and one held-out device.
 - Miller (2024), [Adding Error Bars to Evals](https://arxiv.org/abs/2411.00640), §2.2, explains why correlated questions inflate apparent sample size. Here the common workload block links methods, devices, prices and prompt variants. Keep these matched during resampling. Show seed results separately. Repeating measurements on the same hardware checks stability over time. It does not create independent hardware samples.
 
 This targeted reading list leaves priority and novelty open. Two checkpoints from one family support a paired size comparison only. Retain null results and separate new exploratory analyses from the frozen local plan.

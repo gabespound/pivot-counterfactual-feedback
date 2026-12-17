@@ -20,11 +20,11 @@ Holding the number of each action fixed within a workload, GPU and seed leaves a
 
 ## Reproduce the result on a CPU
 
-Download **PIVOT2-Evidence.zip** from the accompanying release. Leave it zipped. On Linux with Bash and Python 3.10 or later, run the following commands from this directory. Adjust the path if you saved the evidence elsewhere.
+Download **PIVOT2-Evidence.zip** from the accompanying release. Leave it zipped alongside the PIVOT directory. On Linux with Bash and Python 3.10 or later, run the following commands from this directory. Adjust the path if you saved the evidence elsewhere.
 
 ```bash
-bash reproduce.sh ../PIVOT2-Evidence.zip
-bash reproduce.sh ../PIVOT2-Evidence.zip --full
+bash reproduce.sh ../../PIVOT2-Evidence.zip
+bash reproduce.sh ../../PIVOT2-Evidence.zip --full
 ```
 
 The first command verifies the archive digest, reconstructs the primary and remeasurement comparisons from request times and logits, and checks the supplementary calculations against the stored JSON. The second includes the first, runs the original study verifier and replay in temporary storage, and checks the earlier PIVOT study and pilot separately. No inference server, network or GPU is needed. See [the independent check](replication/check_primary.py) for the reconstruction. Values in the machine records are in native utility units. The paper multiplies differences by 100.
@@ -32,7 +32,7 @@ The first command verifies the archive digest, reconstructs the primary and reme
 For the exact certificate and permutation proofs, install Lean 4.19.0 and run the following command.
 
 ```bash
-bash formal/verify.sh ../PIVOT2-Evidence.zip
+bash formal/verify.sh ../../PIVOT2-Evidence.zip
 ```
 
 The Lean kernel checks seven theorems. A separate executable checks the stored utilities and logits against the certificate. The proofs do not validate data acquisition or statistical assumptions. [Read the scope and trust assumptions](formal/README.md).
@@ -40,14 +40,14 @@ The Lean kernel checks seven theorems. A separate executable checks the stored u
 For figures, the tested packages are NumPy 2.3.5 and Matplotlib 3.10.8. Regeneration replaces the figure PDFs and plotting tables. The paper also builds directly from the bundled figures and bibliography with a standard TeX Live installation.
 
 ```bash
-python3 replication/figures.py ../PIVOT2-Evidence.zip
+python3 replication/figures.py ../../PIVOT2-Evidence.zip
 (cd paper && latexmk -pdf -interaction=nonstopmode -halt-on-error PIVOT2.tex)
 ```
 
 ## What is in this release?
 
-- [study](study/) preserves the analysis, design, tests, instructions and source from the study archive. The original hardware guide describes the planned run. Use the CPU workflow above to check this paper.
-- [backends](backends/) contains the AMD and A100 worker code for inspecting the training and scoring differences. Launcher infrastructure, adapter weights and a full failed-attempt history are outside this release.
+- [study](study/) contains the configurable runner for new measurements, model fitting, tests and analysis. Start with `cd study && bash run.sh demo` for a synthetic check. The [device guide](study/docs/FLEET.md) explains single and multiple GPU runs. The portable runner is a revision of the experiment software. The evidence ZIP preserves the original run for exact replay.
+- [Training and scoring](study/docs/SCALE.md) use isolated workers selected from the local inventory. The measurement host is configurable and the transfer split is optional. Adapter weights and a full failed-attempt history are outside this release.
 - [replication](replication/) includes the independent primary check, diagnostics, figure generation and a [record of public metadata changes](replication/PUBLIC.md). The public evidence ZIP contains the raw request measurements, cases, labels, model scores and study report. Two earlier studies remain separate inside it.
 - [stats](stats/) includes the primary rows, sensitivity checks and calculated contrasts. The exact study endpoint is the single primary row in the archive's `runs/study2/contrasts.csv`.
 - [paper](paper/) contains LaTeX, references and figures. Appendix A explains changes from the single-GPU training plan. The local analysis plan has no verified public registration timestamp. Training seed and hardware effects cannot be separated.

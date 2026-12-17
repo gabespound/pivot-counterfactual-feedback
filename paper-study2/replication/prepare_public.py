@@ -1,8 +1,15 @@
-"""Rebuild the shareable evidence from the three private PIVOT archives.
+"""Create a metadata-redacted derivative of the three original PIVOT archives.
 Usage: python3 prepare_public.py STUDY2.zip STUDY.zip PILOT.zip output.zip
-Requires the original archives only when recreating the metadata redactions.
+This optional helper preserves case IDs, measurements and study sources. It is
+not the replay entry point. The updated public note changes the ZIP digest.
 """
-import sys, io, json, zipfile, hashlib
+import hashlib
+import io
+import ipaddress
+import json
+import re
+import sys
+import zipfile
 from pathlib import Path
 
 def sha(raw):
@@ -29,6 +36,22 @@ def encode(body):
         add("SHA256SUMS", "".join(f"{sha(body[n])}  {n}\n" for n in sorted(body)).encode())
     return buf.getvalue()
 
+def redact_logins(markdown):
+    """Replace literal IPv4 login examples without targeting one subnet."""
+    pattern = rb"(?<![\w.])(?:[\w.-]+@)?(?P<address>(?:\d{1,3}\.){3}\d{1,3})(?!\w|\.\d)"
+
+    def replace(match):
+        try:
+            addr = ipaddress.IPv4Address(match["address"].decode("ascii"))
+        except ipaddress.AddressValueError:
+            return match[0]
+        if addr.is_loopback or (not addr.is_private and b"@" not in match[0]):
+            return match[0]
+        return b"user@host.example.org" if b"@" in match[0] else b"host.example.org"
+
+    return re.sub(pattern, replace, markdown)
+
+
 def clean(p,tag):
     body=load(p)
     path=f"runs/{tag}/manifest.json"
@@ -36,8 +59,9 @@ def clean(p,tag):
     aliases={}
     for machine in manifest["machines"].values():
         for gpu in machine.get("gpus",[]):
-            aliases[gpu["bdf"]]="slot-"+gpu["id"]
-            gpu["bdf"]=aliases[gpu["bdf"]]
+            if "bdf" in gpu:
+                key = (gpu["id"], gpu["bdf"])
+                gpu["bdf"] = aliases[key] = "slot-" + gpu["id"]
     body[path]=record(manifest)
     cards={}
     for n in sorted(body):
@@ -49,16 +73,15 @@ def clean(p,tag):
             obj["hardware_uuid"]=cards.setdefault(token, f"accelerator-{len(cards)+1:02d}")
         elif "pivot_fleet" in m:
             obj=m["pivot_fleet"]
-            obj["bdf"]=aliases[obj["bdf"]]
+            obj["bdf"]=aliases[obj["slot"], obj["bdf"]]
         else: continue
         body[n]=record(m)
         stamp=n.removesuffix("metrics.json")+"finished.json"
         done=json.loads(body[stamp])
         done["metrics.json"]=sha(body[n])
         body[stamp]=record(done)
-    if tag!="study2":
-        import re
-        body["README.md"]=re.sub(rb'(?:[a-zA-Z0-9_-]+@)?10[.]77[.]0[.][0-9]+',b'user@cluster.example.org',body["README.md"])
+    if "README.md" in body:
+        body["README.md"] = redact_logins(body["README.md"])
     return body
 
 if __name__=="__main__":

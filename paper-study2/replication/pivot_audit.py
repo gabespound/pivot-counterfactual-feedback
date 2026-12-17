@@ -87,7 +87,10 @@ def audit(read):
                 cases[r["unit"]] = r
             if r["price"] == "remap":
                 remaps[r["unit"]] = r
-    ensure(len(cases) == 1008 and cases.keys() == remaps.keys(), "unbalanced case grid")
+    test_devices = {r["gpu"] for r in cases.values()}
+    block_count = len(test_devices) * len(config["priors"])
+    ensure(block_count and len(cases) == len(blocks) * block_count
+           and cases.keys() == remaps.keys(), "unbalanced case grid")
     for u, r in cases.items():
         ensure(r["expected"] == remaps[u]["expected"], "altered remap outcomes")
         for a, eu in r["expected"].items():
@@ -152,7 +155,7 @@ def audit(read):
                 ensure(len(cell) == 4, "wrong number of cases per cell")
                 shuffled.append(fmean(1 - rewards[a] for a, _ in cell for _, rewards in cell))
             for block in blocks:
-                ensure(len(per_block[block]) == 28, "wrong number of cases per block")
+                ensure(len(per_block[block]) == block_count, "wrong number of cases per block")
                 mat[method, seed, block] = fmean(per_block[block])
             acc.append(fmean(scores))
             ranking = rankings[method, seed]
@@ -188,16 +191,18 @@ def audit(read):
     primary["post_hoc_exclude_505"] = fmean(x for s, x in primary["by_seed"].items() if s != 505)
     report["primary"] = primary
 
-    devices, variants = Counter(), Counter()
+    # Number training device classes in schedule order, independent of hosts and models.
+    classes, devices, variants = {}, Counter(), Counter()
     for size, arm, s in load("design.json")["schedule"]:
         m = load(f"fits/{size}/{arm}/{s}/metrics.json")
-        devices[m["device"]] += 1
+        device_class = classes.setdefault(m["device"], f"class {len(classes) + 1}")
+        devices[device_class] += 1
         if "pivot_boost" in m:
             x = m["pivot_boost"]
             variants[f"batch {x['effective_eval_batch']}"] += 1
             variants["retried_after_drift"] += any(t.get("retry") == "batch_drift" for t in x["attempts"])
     report["fit_devices"] = dict(devices)
-    report["A100_evaluation"] = dict(variants)
+    report["alternate_evaluation"] = dict(variants)
     return report
 
 

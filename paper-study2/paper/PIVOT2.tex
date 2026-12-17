@@ -89,18 +89,18 @@ Comparing individualized decisions with random assignments that preserve the tre
 Across 12 held-out blocks, the first PIVOT study compared a sampled-state label (Terminal) with an expected-utility label (EU) on a latency-only task. In an exploratory analysis, reassignment across the entire test set within each seed retained 5.12 of the 5.15 points of improvement. The answer changed the fixed rule's deployment between states in only 40 of 1,344 cases. This motivated a follow-up in which a capacity constraint gives the operator a stronger reason to intervene.
 
 \begin{results}
-\tcap{Legacy task, 0.5B policies. Regret uses a sampled operator state, in points. The original study and its replication use distinct workload shapes. The last two rows are checks on the replication.}{tab:prior}
+\tcap{Legacy task, 0.5B policies. Regret uses a sampled operator state, in points. The original study and its replication use distinct workload shapes. The first three rows use primary devices. The final row tests transfer to held-out hardware.}{tab:prior}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr r l@{}}
 \toprule
 Evaluation & Cases & Terminal & EU & EU $-$ Terminal & 95\% block interval\\ \midrule
-First study, AMD &1,344&11.78&6.62&$-5.15$& $[-6.16,-4.10]$\\
-Replication, AMD &2,016&15.49&12.92&$-2.57$& $[-3.12,-2.08]$\\
-Remeasured, AMD &2,016&16.61&14.41&$-2.20$& $[-2.75,-1.68]$\\
-Transfer, RTX 3080 &288&15.01&13.21&$-1.79$& $[-3.03,-0.71]$\\
+First study &1,344&11.78&6.62&$-5.15$& $[-6.16,-4.10]$\\
+Replication &2,016&15.49&12.92&$-2.57$& $[-3.12,-2.08]$\\
+Remeasured &2,016&16.61&14.41&$-2.20$& $[-2.75,-1.68]$\\
+Device transfer &288&15.01&13.21&$-1.79$& $[-3.03,-0.71]$\\
 \bottomrule
 \end{tabular*}
 \end{results}
-The replication keeps six settings, neutral instructions and three training seeds but uses eight cases per card and workload in place of sixteen. Legacy seeds share sampled labels. Terminal and EU disagree on 69 of 1,303 retained pairs, up from 48 of 1,307. The direction repeats on all 36 new AMD blocks. A free preview forecast earns 5.35 regret points on this replication. We keep these results separate from the extended task below.
+The replication keeps six settings, neutral instructions and three training seeds but uses eight cases per card and workload in place of sixteen. Legacy seeds share sampled labels. Terminal and EU disagree on 69 of 1,303 retained pairs, up from 48 of 1,307. EU reduces regret on all 36 new primary blocks. A free preview forecast earns 5.35 regret points on this replication. We report the extended task separately.
 
 \clearpage
 \section{A decision problem built from GPU measurements}
@@ -122,7 +122,7 @@ Let $d_i(a,z)$ be the final deployment for case $i$, $F_{iz}$ the feasible set a
 The current setting is always feasible. The reference knows both the state and target outcomes and pays no fee. Even the best available first action can therefore have positive regret.
 
 \begin{results}
-\tcap{One held-out case (w03, XTX3, case 2, menu B). Entries are utilities in points. Strict mode rules out a slot increase. Deploy 2 beats Keep in the more likely state but loses in expectation.}{tab:case}
+\tcap{One held-out case (w03, device 3, case 2, menu B). Entries are utilities in points. Strict mode rules out a slot increase. Deploy 2 beats Keep in the more likely state but loses in expectation.}{tab:case}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrrr@{}}
 \toprule
 State & Keep & Deploy 1 & Deploy 2 & Test 1 & Test 2 & Ask\\\midrule
@@ -136,7 +136,7 @@ Expected &84.98&80.00&71.10&76.80&80.98&98.50\\
 \clearpage
 \section{Matched preferences and estimation}
 \subsection{Choosing which actions to compare}
-The extended task supplies $24\times7\times8\times2=2{,}688$ training contexts per menu. For each, we enumerate all 15 action pairs. We require nonzero payoff gaps under both states and in expectation, and win probability different from one half, using tolerance $10^{-9}$. All contexts retain an eligible pair. A seeded coin designates 1,347 contexts for targeted selection. These prioritize disagreements between win probability and expected utility, then pairs whose ordering reverses across states. Remaining selections are uniform among eligible pairs. Selection is uniform within the chosen subset.
+We evaluate eight cases under both regimes for each of 168 workload and device combinations, giving 2,688 training contexts per menu. For each, we enumerate all 15 action pairs. We require nonzero payoff gaps under both states and in expectation, and win probability different from one half, using tolerance $10^{-9}$. All contexts retain an eligible pair. A seeded coin designates 1,347 contexts for targeted selection. These prioritize disagreements between win probability and expected utility, then pairs whose ordering reverses across states. We sample uniformly within the chosen subset or, for other contexts, among all eligible pairs.
 
 Both states inform pair selection for every method, including Terminal. The comparison estimates what the label rule changes given the same enriched pairs. It cannot measure the cost of obtaining the underlying information. Among selected menu A pairs, 865 reverse order across states and 499 have different winners under expected utility and win probability.
 
@@ -163,13 +163,13 @@ We fit Qwen2.5-Instruct at 0.5B and 1.5B parameters \citep{qwen} with low-rank a
 The reference is frozen. All pairs have equal loss weight. The five seeds vary initialization, example order and sampled labels. The state draw for a training unit is shared across sizes, menus and regimes. We take the highest legal logit, breaking extended-task ties by a fixed hash of unit and action. The legacy task selects the earliest tied letter.
 
 \subsection{One primary comparison}
-The archive's local plan specifies EU minus Terminal expected regret at 1.5B on AMD test blocks, trained on A, evaluated on B under capacity constraints, at default fees and the original randomized letter map. It carries no independent public registration timestamp. We pair arms within seed and block, average over five seeds, then average the 36 blocks equally. The 95\% percentile interval uses 5,000 paired draws of whole blocks. A crossed calculation independently resamples seeds and blocks and uses their Cartesian product. Planned secondary intervals use 1,000 draws, post hoc intervals 5,000 and the first study 2,000. We make no multiplicity adjustment. These describe sensitivity to a fixed study design with shared hardware \citep{miller}.
+Our local plan defines the 1.5B contrast on primary devices as expected regret for EU minus Terminal. We train on A and test on B under capacity constraints with default fees and the original randomized letter map. The plan has no independent registration timestamp. We pair arms within seed and block, average over five seeds, then average the 36 blocks equally. The 95\% percentile interval uses 5,000 paired draws of whole blocks. A crossed calculation independently resamples seeds and blocks and uses their Cartesian product. Planned secondary intervals use 1,000 draws, post hoc intervals 5,000 and the first study 2,000. Intervals describe sensitivity within this design without multiplicity adjustment \citep{miller}.
 
 \clearpage
 \section{Expected-utility labels reduce regret}
 The EU policy scores 9.351 points against Terminal's 14.961, a difference of $-5.610$ points. Keeping the current setting scores 7.238. A ridge model with access to richer training targets scores 4.102. These baselines matter for deployment. Choosing EU over Terminal is helpful under the tested recipe, but either would be a poor substitute for the strongest available rule on this menu.
 
-\illustration{blocks}{Expected regret with EU labels minus regret with Terminal labels, in points. Each block bar averages over seven cards, four decisions per card and five paired fits. The dashed line is the overall mean. Each seed point averages over all 36 blocks. Negative values favor EU.}{fig:blocks}
+\illustration{blocks}{Expected regret with EU labels minus regret with Terminal labels, in points. Each bar averages one workload block across primary devices, four decisions per device and five paired fits. The dashed line is the overall mean. Each seed point averages over all 36 blocks. Negative values favor EU.}{fig:blocks}
 
 \begin{results}
 \tcap{Expected regret in points. Each row except the first varies one feature of the primary evaluation. Intervals resample blocks. Test workloads recur across rows.}{tab:primary}
@@ -178,7 +178,7 @@ The EU policy scores 9.351 points against Terminal's 14.961, a difference of $-5
 Evaluation & Cases & Terminal & EU & Difference & 95\% interval\\\midrule
 \textbf{Primary} & 1,008 & 14.96 & 9.35 & $-5.61$ & $[-6.65,-4.58]$\\
 Remeasured targets & 1,008 & 15.79 & 10.83 & $-4.96$ & $[-5.93,-3.99]$\\
-RTX 3080 transfer & 144 & 15.40 & 10.00 & $-5.40$ & $[-8.40,-2.73]$\\
+Device transfer & 144 & 15.40 & 10.00 & $-5.40$ & $[-8.40,-2.73]$\\
 Latency only & 1,008 & 15.29 & 10.66 & $-4.63$ & $[-5.72,-3.64]$\\
 Training menu A & 1,008 & 13.60 & 7.60 & $-5.99$ & $[-6.92,-5.10]$\\
 Smaller model (0.5B) & 1,008 & 18.73 & 8.78 & $-9.95$ & $[-11.29,-8.78]$\\
@@ -188,9 +188,9 @@ Smaller model (0.5B) & 1,008 & 18.73 & 8.78 & $-9.95$ & $[-11.29,-8.78]$\\
 
 The primary difference favors EU in 33 of 36 blocks and every seed (Figure~\ref{fig:blocks}). The crossed range is \ci{-8.23}{-3.29} points. Leaving out one block at a time gives estimates from $-5.82$ to $-5.46$. Uniform averaging over tied top actions gives $-5.54$. Expected constraint violations fall from 9.73\% to 4.45\%. With one sampled state per case, the regret difference is $-5.32$ points.
 
-\lead{Measurement sensitivity.} A second AMD pass scores the same first actions and state-specific deployments with fresh target measurements. Both arms incur higher regret. The difference persists. The single RTX 3080 transfer test changes GPU family and serving backend together. Its serving data supplied no training observations.
+\lead{Measurement sensitivity.} A second pass on the primary devices scores the same first actions and state-specific deployments with fresh target measurements. Both arms incur higher regret. The difference persists. The transfer test changes GPU family and serving backend together. We excluded its serving measurements from training.
 
-\lead{Training hardware.} The desktop-only plan changed during execution. Each primary pair shares a GPU family, though seed 505 spans two A100 variants. Omitting that seed in a post hoc check gives $-6.10$ points. Appendix~\ref{app:hardware} documents the full allocation and its limitations.
+\lead{Training hardware.} We trained on more GPU families than planned. Each primary pair used the same family, though seed 505 paired two variants. Omitting that seed in a post hoc check gives $-6.10$ points. Appendix~\ref{app:hardware} documents the full allocation and its limitations.
 
 
 \clearpage
@@ -262,7 +262,7 @@ Of 1,410 conflict pairs in 430 cases, 1,145 favor a non-Deploy action over a dir
 We replay Ask in every case under three conditions. The truthful rule observes the actual constraint. The paid prior rule pays the same fee and chooses the preview deployment with the highest prior-weighted feasible throughput. The placebo passes an independent state draw from the same prior to the truthful rule. We average exactly over the four combinations of true and placebo states. The free forecast uses the prior rule without the fee.
 
 \begin{results}
-\tcap{Average utility in points for forced Ask and its controls on the 1,008 AMD menu B cases in each regime. Higher is better. The first column counts cases in which strict and loose answers select different deployments.}{tab:ask}
+\tcap{Average utility in points for forced Ask and its controls on the 1,008 primary menu B cases in each regime. Higher is better. The first column counts cases in which strict and loose answers select different deployments.}{tab:ask}
 \begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
 \toprule
 Regime & Changed & Truthful & Paid prior & Placebo & Free forecast\\\midrule
@@ -344,7 +344,7 @@ Terminal, 1.5B &14.96&9.73\%&54.35\%&$-0.31$\\
 \subsection{Practical implications and limits}
 Where the training payoff table is available, the ridge baseline is the most promising policy here. It predicts gains over Keep using full numerical feedback. Where it is unavailable, retaining the current deployment is a strong benchmark because the latency limit is defined relative to it. This design gives Keep a structural guarantee of feasibility. The ranking could change substantially with absolute service deadlines or a weak incumbent.
 
-The workload blocks were deliberately balanced. The cards share two AMD families and a common test environment. Five training seeds provide little information about rare failures. The simulator specifies priors, perfect replies, two possible constraints and fixed continuation rules. It omits dialogue, partial replies, evolving server loads and real operator costs. No human preference or safety outcome was measured.
+The workload blocks were deliberately balanced. The primary devices span two GPU families in a shared test environment. Five training seeds provide little information about rare failures. The simulator specifies priors, perfect replies, two possible constraints and fixed continuation rules. It omits dialogue, partial replies, evolving server loads and real operator costs. No human preference or safety outcome was measured.
 
 A useful follow-up would randomize the incumbent's quality, balance the direction of conflict pairs by action type and train each paired comparison on the same physical device. A separate intervention could hold deployment quality fixed while varying the value of asking. Success would require lower regret than a strong rule and a reproducible gain from assigning purchases to the right cases.
 
@@ -352,9 +352,9 @@ A useful follow-up would randomize the incumbent's quality, balance the directio
 \appendix
 \section{Measurement and training record}\label{app:hardware}
 \subsection{Serving measurements}
-We benchmarked Qwen2.5-1.5B-Instruct Q4\_K\_M with a pinned llama.cpp server on three Radeon RX 7900 XTX and four Radeon VII cards using Vulkan, and one RTX 3080 using CUDA. The benchmark model produces the workload. The two instruction checkpoints used for policy training are separate. Synthetic tokens match by workload, repetition and client across settings. Device-specific shuffles determine setting order. Warm-up waves do not contribute to scores.
+We benchmarked Qwen2.5-1.5B-Instruct Q4\_K\_M with a pinned llama.cpp server. The primary devices ran Vulkan. A separate GPU family ran CUDA for the transfer test. The benchmark model produces the workload. The two instruction checkpoints used for policy training are separate. Synthetic tokens match by workload, repetition and client across settings. Device-specific shuffles determine setting order. Warm-up waves do not contribute to scores.
 
-Each of eight cards runs 12 configurations on 60 blocks, two shapes and five repetitions, for 57,600 measured waves. Aggregate throughput is total generated tokens divided by time to the last client completion from the first start. Latency is the maximum client time to first token, including queueing. The preview uses coordinate-wise medians over five repetitions. The first two target repetitions supply probe medians and the last three supply scoring medians. The prompt rounds displayed measurements to two decimals. Test uses the underlying probe medians.
+Each device ran 12 configurations on 60 blocks with two shapes and five repetitions. We recorded 57,600 waves overall. Aggregate throughput is total generated tokens divided by time to the last client completion from the first start. Latency is the maximum client time to first token, including queueing. The preview uses coordinate-wise medians over five repetitions. The first two target repetitions supply probe medians and the last three supply scoring medians. The prompt rounds displayed measurements to two decimals. Test uses the underlying probe medians.
 
 \begin{results}
 \tcap{Serving configurations as (batch size, microbatch size, parallel slots). Flash attention was disabled. The two menus recombine the same marginal values.}{tab:menus}
@@ -366,17 +366,17 @@ Slots & Menu A & Menu B\\\midrule
 4 & (2048, 512, 4), (512, 128, 4) & (2048, 128, 4), (512, 512, 4)\\\bottomrule
 \end{tabular*}
 \end{results}
-Of the initial waves, three had client start spreads above 5 ms. All three were training targets and exceeded 50 ms, with a maximum of 305.29 ms. All were retained. The second pass used a new prompt seed and three fresh target waves for each of $7\times12\times36=3{,}024$ AMD test cells, for 9,072 waves. Maximum spread was 3.69 ms. Absolute relative changes had medians of 1.68\% for throughput and 1.83\% for latency. Changes exceeded 10\% in 525 and 542 cells, respectively.
+Of the initial waves, three had client start spreads above 5 ms. All three were training targets and exceeded 50 ms, with a maximum of 305.29 ms. All were retained. The second pass used a new prompt seed and three fresh target waves for each of 3,024 primary test cells, for 9,072 waves. Maximum spread was 3.69 ms. Absolute relative changes had medians of 1.68\% for throughput and 1.83\% for latency. Changes exceeded 10\% in 525 and 542 cells, respectively.
 
 \subsection{Execution changes}
-The 78 jobs comprise six legacy fits, two frozen bases, 60 menu A fits and ten 1.5B menu B fits. The RTX 3080 ran 25 jobs including the bases, RX 7900 XTX cards ran 20, Radeon VII cards ran 13, and A100s ran 20. These counts refer to the committed artifacts. Interrupted fits restarted, and a nonfinite-gradient attempt failed before a later successful fit. The evidence does not contain a full history of attempts.
+The 78 jobs comprise six legacy fits, two frozen bases, 60 menu A fits and ten 1.5B menu B fits. Five device classes span four training families. Classes 1 to 5 account for 25, 13, 20, 8 and 12 completed jobs, respectively. Both frozen bases ran on class 1. Classes 4 and 5 are variants of the same family. Interrupted fits restarted, and a nonfinite-gradient attempt failed before a later successful fit. The evidence does not contain a full history of attempts.
 
-The two arms for primary seed 101 ran on the RTX 3080. Seeds 202, 303 and 404 used RX 7900 XTX cards. For 505, EU used an A100 PCIe and Terminal used an A100 SXM4. All reverse-menu jobs used A100s. Their evaluation first tried larger batches. For all 20 A100 jobs the drift check caused a return to batch 16. These checks guard recorded scores within a runtime. They do not establish equivalence between CUDA and ROCm. Seed and hardware effects cannot be separated from this allocation.
+Both primary arms used class 1 for seed 101 and class 3 for seeds 202, 303 and 404. For 505, EU used class 4 and Terminal used class 5. Classes 4 and 5 handled all reverse-menu jobs. All 20 jobs on these classes reverted to evaluation batches of 16 after drift checks at larger batch sizes. These checks assess stability within a runtime. They leave equivalence across runtimes unresolved. This allocation confounds seed and hardware effects.
 
 \clearpage
 \section{Reproduction and checks}
 \subsection{Fitting and controls}
-All extended fits use two epochs, LoRA rank 8 and scale parameter 16 on query and value projections, zero dropout, AdamW with learning rate $10^{-4}$ and zero weight decay, and gradient norm clipping at 1. Batches of two accumulate over four steps for 672 updates per fit. The checkpoints have 540,672 and 1,089,536 trainable parameters. We use BF16 base weights. Radeon VII expands linear operations to FP32. The NVIDIA runs used PyTorch 2.8.0 with CUDA 12.8. XTX used PyTorch 2.8.0 with ROCm 6.4 and VII used 2.6.0 with ROCm 6.2.4. The per-fit records specify the runtime versions.
+All extended fits use two epochs, LoRA rank 8 and scale parameter 16 on query and value projections, zero dropout, AdamW with learning rate $10^{-4}$ and zero weight decay, and gradient norm clipping at 1. Batches of two accumulate over four steps for 672 updates per fit. The checkpoints have 540,672 and 1,089,536 trainable parameters. We use BF16 base weights. Class 2 ran linear operations in FP32 using PyTorch 2.6.0 with ROCm 6.2.4. Class 3 used PyTorch 2.8.0 with ROCm 6.4. Classes 1, 4 and 5 used PyTorch 2.8.0 with CUDA 12.8.
 
 Training independently samples Ask fees from $\{0.3,1.5,6,20\}$ and Test fees from $\{0.6,4,9,20\}$ points. Margin strata use absolute expected gaps cut at 0.5, 1.5, 4, 10, 25 and 50 points. Reversals are sampled without replacement within strata. In seed order 101, 202, 303, 404, 505 the numbers reversed are 439, 450, 447, 433, 464. Random relocates 363, 368, 375, 375, 385. Margin relocates 364, 361, 360, 365, 374. Matched relocates 196, 205, 197, 195, 196. The archive names EU \code{counterfactual} and Matched \code{composition}.
 

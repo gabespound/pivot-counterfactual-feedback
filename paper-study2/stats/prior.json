@@ -387,21 +387,21 @@
       "over_5ms": [
         {
           "config": "cfg2",
-          "gpu": "vii3",
+          "gpu": "device6",
           "rep": 3,
           "spread_ms": 241.301867,
           "task": "b09-preview"
         },
         {
           "config": "cfg3",
-          "gpu": "vii4",
+          "gpu": "device7",
           "rep": 3,
           "spread_ms": 6541.489391,
           "task": "b21-target"
         },
         {
           "config": "cfg5",
-          "gpu": "xtx1",
+          "gpu": "device1",
           "rep": 1,
           "spread_ms": 6.89102,
           "task": "b21-target"

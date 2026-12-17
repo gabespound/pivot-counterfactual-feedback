@@ -72,21 +72,50 @@ def _validate(samples, prompts, opts):
     return cfg
 
 
-def _check_uuid():
-    if not _UUID.fullmatch(os.environ.get("CUDA_VISIBLE_DEVICES", "")):
-        raise RuntimeError("Set CUDA_VISIBLE_DEVICES to the one complete RTX 3080 UUID before launch")
+def _check_visibility():
+    """Require a single selector in a child launched by hardware.gpu_env."""
+    backend = os.environ.get("PIVOT_TRAIN_BACKEND")
+    if backend == "cuda":
+        if not _UUID.fullmatch(os.environ.get("CUDA_VISIBLE_DEVICES", "")):
+            raise RuntimeError("Training requires one isolated CUDA device UUID")
+    elif backend == "rocm":
+        if not re.fullmatch(r"(?:[0-9]+|GPU-[0-9a-fA-F]+(?:-[0-9a-fA-F]+)*)", os.environ.get("ROCR_VISIBLE_DEVICES", "")):
+            raise RuntimeError("Training requires one isolated ROCm device")
+    else:
+        raise RuntimeError("Launch training through the coordinator with a selected GPU")
+    return backend
 
 
 def _check_gpu(torch):
-    _check_uuid()
-    cuda = torch.cuda
-    if not torch.version.cuda or not cuda.is_available() or cuda.device_count() != 1:
-        raise RuntimeError("Training needs exactly one visible NVIDIA CUDA device")
-    name = cuda.get_device_name(0).strip()
-    if not re.fullmatch(r"(?:NVIDIA )?(?:GeForce )?RTX 3080", name, re.I):
-        raise RuntimeError(f"Refusing unexpected GPU {name!r}. Only desktop RTX 3080 allowed")
-    if cuda.get_device_capability(0) != (8, 6) or not cuda.is_bf16_supported():
-        raise RuntimeError("A BF16-capable RTX 3080 (SM 8.6) is required")
+    from .hardware import check_training_device
+
+    backend = _check_visibility()
+    # PyTorch uses torch.cuda for both CUDA and HIP builds.
+    runtime = "rocm" if getattr(torch.version, "hip", None) else "cuda" if torch.version.cuda else None
+    if runtime != backend:
+        raise RuntimeError(f"Expected a {backend} PyTorch build. Check PIVOT_POLICY_PYTHON.")
+    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+        raise RuntimeError("Training needs exactly one visible GPU")
+    check_training_device(torch)
+
+
+def _gpu_dtype(torch):
+    """Prefer native BF16 where supported. FP32 remains on the selected GPU."""
+    requested = os.environ.get("PIVOT_TRAIN_DTYPE", "auto").lower()
+    if requested == "fp32":
+        return torch.float32
+    if requested not in ("auto", "bf16"):
+        raise ValueError("PIVOT_TRAIN_DTYPE must be auto, fp32 or bf16")
+    probe = getattr(torch.cuda, "is_bf16_supported", None)
+    try:
+        available = probe is not None and probe(including_emulation=False)
+    except TypeError:  # Older PyTorch releases lacked the keyword.
+        available = probe()
+    if available:
+        return torch.bfloat16
+    if requested == "bf16":
+        raise RuntimeError("BF16 training requested but unavailable on this GPU")
+    return torch.float32
 
 
 def _encode(tokenizer, prompt, limit):
@@ -187,7 +216,7 @@ def _verify_adapter(model, load_dir):
 
 
 def _run(model_path, samples, eval_prompts, seed, save_dir, cfg, device, *, load_dir=None):
-    """Shared CPU-fixture and CUDA implementation. The public API never falls back."""
+    """Shared CPU-fixture and GPU implementation. The public API never falls back."""
     import peft
     import torch
     import transformers
@@ -220,7 +249,7 @@ def _run(model_path, samples, eval_prompts, seed, save_dir, cfg, device, *, load
     prompts = dict.fromkeys(train_prompts + list(eval_prompts))
     encoded = {q: _encode(tokenizer, q, cfg["max_length"]) for q in prompts}
     max_tokens = max(map(len, encoded.values()), default=0)
-    dtype = torch.bfloat16 if use_gpu else torch.float32
+    dtype = _gpu_dtype(torch) if use_gpu else torch.float32
     model = Qwen2ForCausalLM.from_pretrained(
         str(base),
         local_files_only=True,
@@ -254,14 +283,14 @@ def _run(model_path, samples, eval_prompts, seed, save_dir, cfg, device, *, load
         model.eval()
         by_length = sorted(dict.fromkeys(inputs), key=lambda k: len(encoded[k]))
         cache = {}
-        # Bound padded tokens as well as batch size on the 10 GB device.
+        # Bound padded tokens as well as batch size to limit peak memory.
         limit = cfg["eval_batch_size"]
         if use_gpu and by_length:
             limit = min(limit, max(1, 12288 // len(encoded[by_length[-1]])))
         next_log = 0
         for batch in _chunks(by_length, limit):
             if use_gpu and len(cache) >= next_log:
-                print(f"[RTX 3080] Scoring {len(cache)} / {len(by_length)} prompts", flush=True)
+                print(f"[policy] Scoring {len(cache)} / {len(by_length)} prompts", flush=True)
                 next_log += 256
             scores = logits(batch).cpu()
             if not torch.isfinite(scores).all().item():
@@ -351,7 +380,7 @@ def _run(model_path, samples, eval_prompts, seed, save_dir, cfg, device, *, load
                 metrics["optimizer_steps"] += 1
                 if use_gpu and metrics["optimizer_steps"] % 20 == 0:
                     print(
-                        f"[RTX 3080] Epoch {epoch + 1}/{cfg['epochs']}, step {metrics['optimizer_steps']}",
+                        f"[policy] Epoch {epoch + 1}/{cfg['epochs']}, step {metrics['optimizer_steps']}",
                         flush=True,
                     )
             mean_loss = total.item() / len(samples)
@@ -382,12 +411,12 @@ def fit_and_score(
 ) -> dict:
     """Train a fresh adapter or an unmodified baseline if samples is empty.
 
-    Invoke in a dedicated process with one preselected physical RTX 3080 UUID.
+    Invoke in a dedicated process with one isolated CUDA or ROCm device.
     Training and evaluation use the same tokenizer-supplied chat template.
     Scores are raw next-token logits. The caller must mask to legal choices.
     """
     cfg = _validate(samples, eval_prompts, opts)
-    _check_uuid()
+    _check_visibility()
     os.environ.update(
         HF_HUB_OFFLINE="1",
         TRANSFORMERS_OFFLINE="1",

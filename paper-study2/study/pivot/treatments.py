@@ -1,5 +1,6 @@
 """Pre-outcome schedules and common-support DPO labels. Never read held-out cases here."""
 
+from . import layout
 from .common import seed
 from .design import LETTERS, samples_for
 from .tasks import ARMS
@@ -11,9 +12,10 @@ EPS = 1.0e-9
 
 
 def pairs_for(train, c):
+    primary = set(layout.primary_ids(c))
     result = []
     for r in train:
-        if r["split"] != "train" or r["menu"] != "seen" or r["gpu"] == "rtx3080":
+        if r["split"] != "train" or r["menu"] != "seen" or r["gpu"] not in primary:
             raise ValueError("leaked training input")
         eligible = []
         crossing = []

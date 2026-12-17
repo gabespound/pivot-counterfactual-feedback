@@ -3,7 +3,8 @@
 import itertools
 import random
 from collections import Counter, defaultdict
-from .common import SLOTS, ROOT, read, seed
+from . import layout
+from .common import ROOT, read, seed
 from .design import OPS, LETTERS, build_cases, validate, validate_observations, _med, confirm_config
 
 ARMS = ("terminal", "counterfactual", "random", "margin", "composition", "win")
@@ -169,16 +170,18 @@ def build(data, c, *, reverse_train=False):
     validate_observations(data, c)
     tab = _tables(data)
     train, ev = [], []
+    devices = layout.all_ids(c)
+    transfer = set(layout.transfer_ids(c))
     order_test = [b["name"] for b in c["blocks"] if b["split"] == "test"]
     random.Random(seed(c["seed"], "sweep")).shuffle(order_test)
     for b in c["blocks"]:
         if reverse_train and b["split"] != "train":
             continue
-        for g in SLOTS:
+        for index, g in enumerate(devices):
             training = b["split"] == "train"
-            if training and g == "rtx3080":
+            if training and g in transfer:
                 continue
-            split = "train" if training else "transfer" if g == "rtx3080" else "test"
+            split = "train" if training else "transfer" if g in transfer else "test"
             group = [b["name"], g]
             rng = random.Random(seed(c["seed"], "schedule", *group))
             # One choice per lane count, balanced assignment of current lane and settings.
@@ -191,7 +194,7 @@ def build(data, c, *, reverse_train=False):
             price_idx = (
                 None
                 if training
-                else priors[:4].index(c["priors"][(order_test.index(b["name"]) + SLOTS.index(g)) % 4])
+                else priors[:4].index(c["priors"][(order_test.index(b["name"]) + index) % 4])
             )
             order = list(itertools.permutations((0, 1, 2)))
             rng.shuffle(order)
@@ -234,7 +237,7 @@ def build(data, c, *, reverse_train=False):
                             gpu=g,
                             split=split,
                             regime=regime,
-                            family=g.rstrip("1234") if g != "rtx3080" else g,
+                            family=layout.family(c, g),
                             menu=menu,
                             names=nm,
                             p=p,
@@ -310,7 +313,7 @@ def replication(data, c):
 
 
 def confirmation(ev, extra, c):
-    validate_observations(extra, confirm_config(c), SLOTS[:-1])
+    validate_observations(extra, confirm_config(c))
     tab = {k: _med(w) for k, w in _tables(extra).items()}
     new = []
     for r in ev:

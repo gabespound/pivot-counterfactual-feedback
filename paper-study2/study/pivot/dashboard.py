@@ -73,7 +73,11 @@ _NAMES = {
     "keep": "Always keep",
     "ridge": "Ridge regression",
 }
-_SPLITS = {"test": "AMD", "confirmation": "AMD repeat", "transfer": "RTX 3080"}
+_SPLITS = {
+    "test": "Primary devices",
+    "confirmation": "Repeat measurements",
+    "transfer": "Held-out devices",
+}
 _RULE = "rule"
 _CF = "counterfactual"
 _TERM = "terminal"
@@ -358,7 +362,7 @@ def render(summary, contrasts, costs, flips, simulated):
         + "".join(f'<a href="#{id_}">{title}</a>' for id_, title in nav)
         + "</nav>"
     )
-    add(_tag("overall", "Primary comparison   /   AMD · 1.5B · New configurations"))
+    add(_tag("overall", "Primary comparison   /   Primary devices · 1.5B · New configurations"))
     direction = "lower" if diff < 0 else "higher"
     outcome = (
         f"training on expected utility gives <b>{direction} average regret</b> than "
@@ -593,7 +597,7 @@ def render(summary, contrasts, costs, flips, simulated):
                 ("New combinations", main),
                 ("New minus seen", contrast("menu_interaction", menu="both")),
             ],
-            "AMD · 1.5B · Strict users have a slot cap. Each point is a difference in expected regret.",
+            "Primary devices · 1.5B · Strict users have a slot cap. Each point is a difference in expected regret.",
             "Configuration set",
         )
     )
@@ -630,10 +634,11 @@ def render(summary, contrasts, costs, flips, simulated):
             "Evaluation",
         )
     )
-    add(
-        '<p class="small">The AMD repeat scores the same commitments with fresh measurements. '
-        "The RTX 3080 comparison changes both device and backend. Neither adds independent workload blocks.</p></section>"
-    )
+    checks = ["Repeat measurements score the same deployment choices on the primary devices."]
+    if contrast(split="transfer") is not None:
+        checks.append("Held-out devices contribute no training cases and may use a different backend.")
+    checks.append("These checks reuse the same workload blocks.")
+    add('<p class="small">' + " ".join(checks) + "</p></section>")
 
     add(_tag("wins", "05   /   Consequences"))
     add(
@@ -657,7 +662,7 @@ def render(summary, contrasts, costs, flips, simulated):
                 for reg in ("capacity", "latency")
                 for size in ("0.5B", "1.5B")
             ],
-            "Expected utility minus win probability on AMD, new configurations. Both rules use the exact state probabilities.",
+            "Expected utility minus win probability on primary devices with new configurations. Both rules use the exact state probabilities.",
             "Checkpoint and task",
         )
     )
@@ -725,7 +730,7 @@ def render(summary, contrasts, costs, flips, simulated):
         "A flip means the chosen action changed. Logit ties indicate equal top scores. "
         "Violations average over the two operator states. Expected and sampled columns show regret in points.</p>"
     )
-    add(_rates(focus, "AMD · 1.5B and controls · New configurations with a slot cap · Default prices"))
+    add(_rates(focus, "Primary devices · 1.5B and controls · New configurations with a slot cap · Default prices"))
     add("</section>")
 
     add(_tag("tables", "Replication and reference tables"))

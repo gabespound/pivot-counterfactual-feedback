@@ -102,7 +102,9 @@ def _wait_ready(proc, port, alias):
                 models = _json(port, "/v1/models", timeout=3).get("data", [])
                 # Check the nonce before sending prompts. Another process can
                 # acquire the port between discovery and bind.
-                if not any(m.get("id") == alias or alias in (m.get("aliases") or []) for m in models):
+                if not any(
+                    m.get("id") == alias or alias in (m.get("aliases") or []) for m in models
+                ):
                     raise ValueError("model alias mismatch, possible local port collision")
                 return
             reason = str(health)[:150]
@@ -119,9 +121,9 @@ def served(server, model, device, env, config, ctx_per_slot, log_path):
         raise ValueError(f"expected a single verified backend device, got {device!r}")
     if device == "CUDA0":
         if not re.fullmatch(r"GPU-[a-fA-F0-9-]{36}", env.get("CUDA_VISIBLE_DEVICES", "")):
-            raise ValueError("verify and isolate the desktop by GPU UUID before serving")
+            raise ValueError("verify and isolate one CUDA device by GPU UUID before serving")
     elif not re.fullmatch(r"pci-[a-fA-F0-9_]+!", env.get("DRI_PRIME", "")):
-        raise ValueError("verify and isolate one RADV PCI address before serving")
+        raise ValueError("verify and isolate one Vulkan PCI address before serving")
     if not Path(model).is_file():
         raise FileNotFoundError(model)
     if config["flash"] not in ("on", "off"):
@@ -213,7 +215,9 @@ def served(server, model, device, env, config, ctx_per_slot, log_path):
 
 
 def _seed(*parts):
-    return int.from_bytes(hashlib.sha256(json.dumps(parts).encode()).digest()[:4], "big") & 0x7FFFFFFF
+    return (
+        int.from_bytes(hashlib.sha256(json.dumps(parts).encode()).digest()[:4], "big") & 0x7FFFFFFF
+    )
 
 
 def _tokens(port):
@@ -319,7 +323,11 @@ def _completion(port, body):
             "POST",
             "/completion",
             body,
-            {"Content-Type": "application/json", "Accept": "text/event-stream", "Connection": "close"},
+            {
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                "Connection": "close",
+            },
         )
         with client.getresponse() as reply:
             if reply.status != 200:
@@ -392,6 +400,9 @@ def measure(
     repeats: int,
     seed: int,
     log_path: str,
+    *,
+    cancel=None,
+    progress=None,
 ) -> list[dict]:
     """One warm-up per workload then randomized, blocked repetitions.
 
@@ -413,7 +424,9 @@ def measure(
         for rep in range(-1, repeats):
             order = list(workloads)
             random.Random(_seed(seed, "order", rep)).shuffle(order)
-            for w in order:
+            for pos, w in enumerate(order):
+                if cancel is not None and cancel.is_set():
+                    raise InterruptedError("Measurement stopped by coordinator")
                 try:
                     row = _wave(port, ids, w, rep, seed)
                 except Exception as err:
@@ -422,8 +435,10 @@ def measure(
                     ) from err
                 if rep >= 0:
                     rows.append(row)
-                with Path(log_path).open("a") as progress:
-                    progress.write(
+                if progress is not None:
+                    progress((rep + 1) * len(order) + pos + 1, (repeats + 1) * len(order))
+                with Path(log_path).open("a") as output:
+                    output.write(
                         f"pivot completed {w['name']} rep={rep} "
                         f"wall_s={row['wall_s']:.5f} tok/s={row['throughput']:.3f}\n"
                     )

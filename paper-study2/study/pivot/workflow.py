@@ -3,7 +3,7 @@
 import random
 import statistics
 from collections import defaultdict
-from .common import ROOT, SLOTS, canon, digest, log, read, seed
+from .common import ROOT, canon, digest, log, read, seed
 from .design import confirm_config, validate_observations, ensure_hardware_completeness, _med
 from .tasks import build, replication, confirmation, ARMS, ANCHORS
 from .experiment import training_log
@@ -31,14 +31,35 @@ def schedule(c):
             yield "1.5B", method, k
 
 
+def assignments(jobs, count):
+    """Spread fits deterministically. Keep paired comparisons on one training device."""
+    if count < 1:
+        raise ValueError("No training device selected")
+    # A group contains the label arms sharing a seed, size and training menu.
+    groups = defaultdict(list)
+    for number, (size, arm, seed_id) in enumerate(jobs, 1):
+        phase = ("base" if arm == "base" else "rep" if arm in ANCHORS else
+                 "reverse" if arm.startswith("reverse_") else "main")
+        groups[size, phase, seed_id].append((number, (size, arm, seed_id)))
+    queues, load = [[] for _ in range(count)], [0] * count
+    def cost(key):
+        size, phase, _ = key
+        units = {"base": 1, "rep": 2, "reverse": 4, "main": 4}
+        return (3 if size == "1.5B" else 1) * units[phase] * len(groups[key])
+    for key in sorted(groups, key=cost, reverse=True):
+        i = min(range(count), key=load.__getitem__)
+        queues[i].extend(groups[key])
+        load[i] += cost(key)
+    return [sorted(queue) for queue in queues]
+
+
 def verify_data(data, c, confirm=False, sim=False):
     cc = confirm_config(c) if confirm else c
-    slots = SLOTS[:-1] if confirm else SLOTS
-    validate_observations(data, cc, slots)
+    validate_observations(data, cc)
     if any(bool(r.get("simulated", False)) != sim for r in data):
         raise ValueError("mixed study provenance")
     if not sim:
-        ensure_hardware_completeness(data, cc, slots)
+        ensure_hardware_completeness(data, cc)
 
 
 def quality(data, extra, c, sim):
@@ -124,7 +145,7 @@ class Work:
         )
         emit("design.json", canon(out) + "\n")
 
-    def score(self, job, live=False):
+    def score(self, job, live=False, gpu=None):
         sz, arm, k = job
         orig = arm in ANCHORS
         if arm.startswith("reverse_"):
@@ -135,19 +156,36 @@ class Work:
             prompts = self.prompts[int(orig)]
         if self.sim:
             return _fixture(prompts, job)
-        call = scale.fit if live else scale.replay
-        return call(self.rd, sz, arm, k, batch, prompts, self.rep_opts if orig else self.c["adapter"])
+        args = (self.rd, sz, arm, k, batch, prompts, self.rep_opts if orig else self.c["adapter"])
+        return scale.fit(*args, gpu=gpu) if live else scale.replay(*args)
 
-    def train(self):
+    def train(self, trainers):
         if self.sim:
             return
+        import concurrent.futures as futures
+        import threading
         import time
 
-        for j, job in enumerate(self.jobs, 1):
-            log(f"Fit {j}/{len(self.jobs)}", *job)
-            t = time.monotonic()
-            self.score(job, live=True)
-            log(f"Verified fit {j}/{len(self.jobs)} in {time.monotonic() - t:.0f} s")
+        queues = assignments(self.jobs, len(trainers))
+        stop = threading.Event()
+
+        def worker(gpu, queue):
+            for number, job in queue:
+                if stop.is_set():
+                    break
+                log(gpu["id"], f"Fit {number}/{len(self.jobs)}", *job)
+                start = time.monotonic()
+                self.score(job, live=True, gpu=gpu)
+                log(gpu["id"], f"Verified fit {number}/{len(self.jobs)} in {time.monotonic() - start:.0f} s")
+
+        with futures.ThreadPoolExecutor(len(trainers)) as pool:
+            pending = [pool.submit(worker, gpu, q) for gpu, q in zip(trainers, queues) if q]
+            try:
+                for result in futures.as_completed(pending):
+                    result.result()
+            except BaseException:
+                stop.set()
+                raise
 
     def analyze(self, extra, emit):
         from .dashboard import render

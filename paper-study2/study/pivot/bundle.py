@@ -7,7 +7,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from .common import ROOT, sourcehash, filehash, read, rows, digest
 from .tasks import config
 from .workflow import Work, schedule
-from . import scale
+from . import scale, layout
 
 OUTPUTS = [
     "cases.jsonl",
@@ -76,7 +76,9 @@ def replay(rd):
     if type(sim) != bool or sim != (rd.name == "demo"):
         raise ValueError("invalid run identity")
     c = config(sim)
-    if read(rd / "config.json") != c or m != manifest(rd, c, sim, m["machines"], m["policies"]):
+    saved = read(rd / "config.json")
+    c["devices"] = layout.validate(saved) if sim else layout.from_machines(m["machines"])
+    if saved != c or m != manifest(rd, c, sim, m["machines"], m["policies"]):
         raise ValueError("source or study plan changed")
     if not sim:
         from .fleet import _verify

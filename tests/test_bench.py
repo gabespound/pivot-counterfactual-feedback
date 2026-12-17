@@ -87,7 +87,7 @@ class Bench(unittest.TestCase):
             TEST_PID=str(self.pid),
             TEST_CTX="1024",
             LLAMA_ARG_RPC="forbidden",
-            DRI_PRIME="pci-0000_0a_00_0!",
+            DRI_PRIME="pci-0000_e8_00_0!",
         )
         self.cfg = dict(name="small", batch=256, ubatch=128, lanes=2, flash="off")
         self.w = [
@@ -127,6 +127,20 @@ class Bench(unittest.TestCase):
         self.cfg.update(batch=512, flash="on")
         other = bench.measure(*self.args, self.w, 2, 7, self.log)
         self.assertEqual(hashes, [r["prompt_sha256"] for row in other for r in row["requests"]])
+        self.assert_stopped()
+
+    def test_cancel_and_report_between_waves(self):
+        import threading
+        stop = threading.Event()
+        updates = []
+
+        def update(done, total):
+            updates.append((done, total))
+            stop.set()
+
+        with self.assertRaisesRegex(InterruptedError, "stopped by coordinator"):
+            bench.measure(*self.args, self.w, 2, 7, self.log, cancel=stop, progress=update)
+        self.assertEqual(updates, [(1, 6)])
         self.assert_stopped()
 
     def test_reclaim_child_on_interrupt(self):

@@ -55,17 +55,20 @@ def winner (r : Array Nat) (offset : Nat) : IO Nat := do
 
 def audit (path : System.FilePath) : IO Unit := do
   let rows ← IO.FS.lines path
-  ensure (rows.size == 5 * 36 * 7 * 4) "Incomplete grid"
-  let mut db := Array.replicate 36 (0 : Int)
-  let mut ds := Array.replicate 5 (0 : Int)
-  let mut hb := Array.replicate 36 (0 : Int)
+  ensure (rows.size == matchedCells * 4) "Incomplete grid"
+  let strata := seeds.length * blocks.length
+  ensure (strata > 0 && matchedCells % strata == 0) "Unbalanced grid"
+  let devices := matchedCells / strata
+  let mut db := Array.replicate blocks.length (0 : Int)
+  let mut ds := Array.replicate seeds.length (0 : Int)
+  let mut hb := Array.replicate blocks.length (0 : Int)
   let mut cf := (0 : Int)
   let mut term := (0 : Int)
   let mut gain := (0 : Int)
-  for cell in [:5*36*7] do
-    let s := cell / (36*7)
-    let b := cell / 7 % 36
-    let g := cell % 7
+  for cell in [:matchedCells] do
+    let s := cell / (blocks.length * devices)
+    let b := cell / devices % blocks.length
+    let g := cell % devices
     let mut utility : Array (Array Int) := #[]
     let mut chosenC : Array Nat := #[]
     let mut chosenT : Array Nat := #[]

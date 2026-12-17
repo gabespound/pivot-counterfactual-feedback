@@ -42,7 +42,7 @@ def _proxy(r):
     return rates, lat, slots, strict_cap, legal_p, u
 
 
-def _features(r, proxy, j):
+def _features(r, proxy, j, families=()):
     """One row per alternative. Swapping the alternatives swaps the two rows."""
     rates, lat, slots, cap, prob, u = proxy
     f, p = r["features"], r["p"]
@@ -53,7 +53,7 @@ def _features(r, proxy, j):
     vec = [
         p,
         int(r["regime"] == "capacity"),
-        int(r["family"] == "xtx"),
+        *(int(r["family"] == category) for category in families),
         math.log2(t),
         math.log2(d),
         math.log2(preview[0]),
@@ -172,8 +172,11 @@ def _at(cost, grid, values):
 def baselines(train, evaluation):
     """Return two policy choices for each evaluation ID, with no label access there."""
     xs, ys, blocks, ids = [], [], set(), set()
+    train = list(train)
+    # Fit the vocabulary only on the training fold. An unseen model uses the reference.
+    families = sorted({r["family"] for r in train})[1:]
     for r in train:
-        if r["split"] != "train" or r["menu"] != "seen" or r["gpu"] == "rtx3080":
+        if r["split"] != "train" or r["menu"] != "seen":
             raise ValueError("Nontraining row in ridge fit")
         if r["case_id"] in ids:
             raise ValueError("Duplicate training row")
@@ -181,7 +184,7 @@ def baselines(train, evaluation):
         blocks.add(r["block"])
         proxy = _proxy(r)
         for j in (1, 2):
-            xs.append(_features(r, proxy, j))
+            xs.append(_features(r, proxy, j, families))
             ys.append(_targets(r, j))
     if not xs:
         raise ValueError("No training rows for ridge")
@@ -197,7 +200,7 @@ def baselines(train, evaluation):
         preview_voi[cid] = max(direct, key=direct.get)
         estimates, ask = {"keep": 0.0}, []
         for j in (1, 2):
-            pred = predict(_features(r, proxy, j))
+            pred = predict(_features(r, proxy, j, families))
             estimates[_DIRECT[j]] = pred[0]
             ask.append(_at(r["ask_cost"], _ASK, pred[1 : 1 + len(_ASK)]))
             estimates["probe" + str(j)] = _at(r["probe_cost"], _TEST, pred[1 + len(_ASK) :])

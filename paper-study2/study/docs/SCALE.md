@@ -1,10 +1,12 @@
 # Policy training and model size
 
-Every fit in the live experiment runs in its own subprocess on the RTX 3080. The coordinator selects the exact desktop UUID and suppresses Vulkan and HIP. The trainer checks the device name, SM 8.6 and BF16 support before allocating the model. It has no CPU fallback.
+Every fit runs in an isolated subprocess. By default the coordinator uses the first training-capable GPU in the selected measurement set. It launches one fit per training GPU at a time. For parallel training use `PIVOT_TRAIN_GPUS` with multiple device IDs on one PyTorch backend. The scheduler groups methods with the same policy size, seed and training menu so matched comparisons stay on one device. Selecting more trainers changes the hardware allocation. Record that change with your results.
 
 ## Setup
 
-Leave the original PIVOT directory beside PIVOT2, or point `PIVOT_PREVIOUS` to the original project. A previous training environment is eligible for reuse after its Python version, pinned packages, imports, CUDA build and dependency graph pass checks. The new project only reads this environment. Keep it available until the run ends. With the original setup, the only new large policy download should be the 1.5B checkpoint (3.09 GB). Local copies of both policy checkpoints take about 4.1 GB total, in addition to benchmark files, fit results and temporary builds.
+Automatic CUDA setup uses a private Python environment. To use an existing CUDA or ROCm stack, set `PIVOT_POLICY_PYTHON` to its Python executable. ROCm requires this external environment. The interpreter must provide PyTorch, Transformers with Qwen2 support, tokenizers, PEFT, accelerate, huggingface-hub, safetensors and NumPy. Each trainer must pass a device identity and matrix multiplication check. There is no CPU fallback.
+
+The two local policy checkpoints require about 4.1 GB of storage in addition to benchmark files, packages, fit results and temporary builds. To reuse a compatible Study 1 environment and small checkpoint, optionally point `PIVOT_PREVIOUS` to that project. A fresh run needs no previous project.
 
 For a fresh environment, have Python 3.11 or 3.12 with venv and ensurepip available, or install `uv` for a managed Python. The setup installs a private environment under `.local/venv` if needed. Principal versions include torch 2.8.0+cu128, transformers 4.57.3, tokenizers 0.22.1 and PEFT 0.18.0. The complete pin list is in `pivot/policy_setup.py`.
 
@@ -28,7 +30,7 @@ loss = -log sigmoid(beta * (d_policy - d_reference))
 
 Each fit builds its reference from the unmodified checkpoint. Only LoRA weights in the query and value projections receive updates. The fixed rank, learning rate, number of epochs, training order seed and optimizer parameters make this a comparison between two released instruction checkpoints under the same adaptation recipe. At rank eight, the 0.5B checkpoint has 540,672 trainable parameters and the 1.5B checkpoint has 1,089,536. The hidden widths and layer counts also differ. Two model sizes do not identify a scaling law or isolate parameter count from pretraining history.
 
-The GPU implementation uses BF16 base weights, gradient checkpointing, zero dropout, deterministic PyTorch operations and disabled TF32. The evaluation batch size is capped at 12,288 padded tokens and uses left padding with explicit masks and position IDs. No prompt is truncated. Each training mini-batch has at most two prompts by default. Keep the RTX 3080 idle during the live run.
+The GPU implementation prefers native BF16 and otherwise uses FP32. Set `PIVOT_TRAIN_DTYPE` to `auto`, `bf16` or `fp32`. It uses gradient checkpointing, zero dropout, deterministic PyTorch operations and disabled TF32. The evaluation batch size is capped at 12,288 padded tokens and uses left padding with explicit masks and position IDs. No prompt is truncated. Each training mini-batch has at most two prompts by default. Keep other workloads off the selected devices.
 
 ## Checks and recovery
 

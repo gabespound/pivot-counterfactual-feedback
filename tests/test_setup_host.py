@@ -33,6 +33,13 @@ class SetupTests(unittest.TestCase):
         cm = contextlib.redirect_stderr(io.StringIO())
         cm.__enter__()
         self.addCleanup(cm.__exit__, None, None, None)
+        vars_only = {k: v for k, v in os.environ.items() if not k.startswith("PIVOT_")}
+        env = patch.dict(os.environ, vars_only, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        cards = patch.object(setup.hardware, "discover", return_value=[{"backend": "cuda"}])
+        self.discover = cards.start()
+        self.addCleanup(cards.stop)
         self.data = b"GGUF" + bytes(range(32))
         self.digest = hashlib.sha256(self.data).hexdigest()
         self.binary = Path("path with spaces/llama-server")
@@ -43,34 +50,34 @@ class SetupTests(unittest.TestCase):
         self.weights.write_bytes(self.data)
         self.final = Path("cached.gguf")
         self.part = Path("cached.gguf.part")
-        self.manifest = Path(".local/host.json")
+        self.manifest = Path(".local/host-v2.json")
 
-    def test_prebuilt_offline_no_probe(self):
+    def test_prebuilt_offline_without_download_or_build(self):
         with (
             patch("subprocess.run", side_effect=AssertionError),
             patch("urllib.request.urlopen", side_effect=AssertionError),
         ):
-            state = setup.prepare("desktop", str(self.binary), str(self.weights), skip_build=True)
+            state = setup.prepare("local", str(self.binary), str(self.weights), skip_build=True)
             self.assertEqual(state["model_sha256"], self.digest)
             self.assertEqual(state["model"], str(self.weights.resolve()))
-            self.assertEqual(state["server"], str(self.binary.resolve()))
-            self.assertEqual(state["backend"], "CUDA")
+            self.assertEqual(state["servers"]["cuda"]["server"], str(self.binary.resolve()))
+            self.assertIsNone(state["servers"]["cuda"]["llama_commit"])
             self.assertEqual(state, json.loads(self.manifest.read_text()))
-            self.assertEqual(setup.prepare("desktop"), state)
+            self.assertEqual(setup.prepare("local"), state)
             with self.assertRaisesRegex(RuntimeError, "role"):
-                setup.prepare("cluster")
+                setup.prepare("remote")
             self.binary.write_bytes(b"changed")
             with self.assertRaisesRegex(RuntimeError, "digest"):
-                setup.prepare("desktop")
+                setup.prepare("local")
 
     def test_hash_revalidation_for_overrides(self):
-        state = setup.prepare("cluster", str(self.binary), str(self.weights))
+        state = setup.prepare("remote", str(self.binary), str(self.weights))
         self.weights.write_bytes(self.data + b"different")
         with self.assertRaisesRegex(RuntimeError, "model changed"):
-            setup.prepare("cluster")
+            setup.prepare("remote")
         self.weights.write_bytes(b"not a gguf")
         with self.assertRaisesRegex(RuntimeError, "GGUF"):
-            setup.prepare("cluster", model=str(self.weights))
+            setup.prepare("remote", model=str(self.weights))
         self.assertEqual(json.loads(self.manifest.read_text()), state)
 
     def test_prebuilt_pinned_model_custom_location(self):
@@ -78,9 +85,9 @@ class SetupTests(unittest.TestCase):
             patch.object(setup, "MODEL_SHA", self.digest),
             patch("urllib.request.urlopen", side_effect=AssertionError),
         ):
-            state = setup.prepare("desktop", str(self.binary), str(self.weights))
+            state = setup.prepare("local", str(self.binary), str(self.weights))
             self.assertEqual(state["model_revision"], setup.MODEL_REV)
-            self.assertEqual(setup.prepare("desktop"), state)
+            self.assertEqual(setup.prepare("local"), state)
 
     def test_resume_short_http_stream(self):
         responses = [
@@ -119,16 +126,78 @@ class SetupTests(unittest.TestCase):
             self.assertFalse(self.final.exists())
 
     def test_backend_build_switches(self):
-        cluster = setup._flags("cluster")
-        desktop = setup._flags("desktop")
-        self.assertIn("-DGGML_CUDA=OFF", cluster)
-        self.assertIn("-DGGML_VULKAN=ON", cluster)
-        self.assertIn("-DGGML_CUDA=ON", desktop)
-        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=86", desktop)
-        self.assertIn("-DGGML_VULKAN=OFF", desktop)
-        for s in (cluster, desktop):
-            self.assertIn("-DGGML_BACKEND_DL=OFF", s)
-            self.assertIn("-DGGML_HIP=OFF", s)
+        vk = setup._flags("vulkan")
+        cuda = setup._flags("cuda")
+        self.assertIn("-DGGML_CUDA=OFF", vk)
+        self.assertIn("-DGGML_VULKAN=ON", vk)
+        self.assertIn("-DGGML_CUDA=ON", cuda)
+        self.assertIn("-DGGML_NATIVE=OFF", cuda)
+        self.assertFalse(any("CUDA_ARCHITECTURES" in x for x in cuda))
+        self.assertIn("-DGGML_VULKAN=OFF", cuda)
+        for flags in (vk, cuda):
+            self.assertIn("-DGGML_BACKEND_DL=OFF", flags)
+            self.assertIn("-DGGML_HIP=OFF", flags)
+        os.environ["PIVOT_CUDA_ARCHITECTURES"] = "all-major"
+        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=all-major", setup._flags("cuda"))
+        self.assertEqual(vk, setup._flags("vulkan"))
+        os.environ["PIVOT_CUDA_ARCHITECTURES"] = "invalid"
+        with self.assertRaises(ValueError):
+            setup._flags("cuda")
+        with self.assertRaises(ValueError):
+            setup._flags("unknown")
+
+    def test_backend_specific_servers_and_env_paths(self):
+        self.discover.return_value = [
+            {"backend": "cuda"}, {"backend": "vulkan"}, {"backend": "cuda"}
+        ]
+        second = self.binary.with_name("other server")
+        second.write_bytes(b"second executable")
+        second.chmod(0o755)
+        os.environ.update(
+            PIVOT_SERVER=str(self.binary),
+            PIVOT_SERVER_VULKAN=str(second),
+            PIVOT_MODEL=str(self.weights),
+        )
+        with patch.object(setup, "_build", side_effect=AssertionError):
+            host = setup.prepare()
+        self.assertEqual(set(host["servers"]), {"cuda", "vulkan"})
+        self.assertEqual(host["servers"]["vulkan"]["server"], str(second.resolve()))
+        self.assertEqual(host["servers"]["cuda"]["server"], str(self.binary.resolve()))
+        self.assertEqual(host["model"], str(self.weights.resolve()))
+        setup.verify_study_artifacts(host, "local")
+        self.assertEqual(host, json.loads(self.manifest.read_text()))
+        del os.environ["PIVOT_SERVER_VULKAN"], os.environ["PIVOT_SERVER"]
+        second.write_bytes(b"changed binary")
+        with self.assertRaisesRegex(RuntimeError, "vulkan server digest"):
+            setup.prepare()
+        self.assertEqual(host, json.loads(self.manifest.read_text()))
+
+    def test_distinct_backends_built_once(self):
+        self.discover.return_value = [
+            {"backend": "vulkan"}, {"backend": "vulkan"}, {"backend": "cuda"}
+        ]
+        def build(base, backend, jobs):
+            return self.binary, {
+                "llama_commit": setup.LLAMA_COMMIT,
+                "llama_tag": setup.LLAMA_TAG,
+                "build_flags": setup._flags(backend),
+                "tool_versions": {},
+            }
+        with patch.object(setup, "_build", side_effect=build) as build_once:
+            first = setup.prepare("remote", model=str(self.weights))
+            self.assertEqual(setup.prepare("remote"), first)
+            self.assertEqual([call.args[1] for call in build_once.call_args_list], ["cuda", "vulkan"])
+            os.environ["PIVOT_CUDA_ARCHITECTURES"] = "all"
+            setup.prepare("remote")
+            self.assertEqual(build_once.call_count, 3)
+            self.assertEqual(build_once.call_args.args[1], "cuda")
+
+    def test_no_hardware_or_unknown_backend(self):
+        for devices in ([], [{"backend": "unknown"}]):
+            self.discover.return_value = devices
+            with self.assertRaisesRegex(RuntimeError, "GPU"):
+                setup.prepare()
+            self.assertFalse(self.manifest.exists())
 
     def test_pinned_source_identity_checked_before_build(self):
         commands = []
@@ -157,7 +226,7 @@ class SetupTests(unittest.TestCase):
             patch.object(setup, "_version", return_value="bad"),
         ):
             with self.assertRaisesRegex(RuntimeError, "commit"):
-                setup.prepare("desktop", model=str(self.weights))
+                setup.prepare("local", model=str(self.weights))
         self.assertEqual(len(commands), 1)
         self.assertFalse(self.manifest.exists())
 
@@ -166,21 +235,21 @@ class SetupTests(unittest.TestCase):
             patch.object(setup, "_require"),
             patch.object(setup, "_version", side_effect=fake_version),
         ):
-            meta = setup.prepare("desktop", model=str(self.weights), jobs=3)
-            self.assertEqual(setup.prepare("desktop"), meta)
+            meta = setup.prepare("local", model=str(self.weights), jobs=3)
+            self.assertEqual(setup.prepare("local"), meta)
         self.assertEqual(len(commands), 4)
-        self.assertIn("-DCMAKE_CUDA_ARCHITECTURES=86", commands[-2])
+        self.assertIn("-DGGML_CUDA=ON", commands[-2])
         self.assertEqual(commands[-1][-4:], ["--parallel", "3", "--target", "llama-server"])
-        self.assertEqual(meta["llama_commit"], setup.LLAMA_COMMIT)
+        self.assertEqual(meta["servers"]["cuda"]["llama_commit"], setup.LLAMA_COMMIT)
 
     def test_invalid_flags_or_missing_server(self):
         with self.assertRaises(ValueError):
             setup.prepare("unknown")
         with self.assertRaises(ValueError):
-            setup.prepare("cluster", jobs=0)
+            setup.prepare("remote", jobs=0)
         with patch("shutil.which", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "llama-server"):
-                setup.prepare("cluster", skip_build=True)
+                setup.prepare("remote", skip_build=True)
 
 
 if __name__ == "__main__":

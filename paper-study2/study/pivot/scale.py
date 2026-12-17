@@ -68,7 +68,7 @@ def _model(base, previous, size, install):
         raise RuntimeError(f"Unexpected policy files in {folder}. Move the folder aside and rerun.")
     key = "PIVOT_POLICY_DIR" if size == "0.5B" else "PIVOT_POLICY_LARGE_DIR"
     src = os.environ.get(key)
-    prior = previous / "qwen-policy"
+    prior = previous / "qwen-policy" if previous else None
     for name, spec in files.items():
         dest = folder / name
         if dest.exists():
@@ -77,7 +77,8 @@ def _model(base, previous, size, install):
         if not install:
             raise RuntimeError(f"Run setup first. Missing {dest}")
         source = Path(src).expanduser() / name if src else None
-        if source is None and (prior / name).is_file() and setup.FILES.get(name) == spec:
+        if (source is None and prior is not None and (prior / name).is_file()
+                and setup.FILES.get(name) == spec):
             if (prior / name).stat().st_size == spec[0] and filehash(prior / name) == spec[1]:
                 source = prior / name
         part = dest.with_suffix(dest.suffix + ".part")
@@ -102,49 +103,32 @@ def _model(base, previous, size, install):
     return folder
 
 
-def _existing(env, venv):
-    """Inspect a compatible environment without installing into it."""
-    if venv.is_symlink() or not (venv / "pyvenv.cfg").is_file():
-        return None
-    try:
-        py = venv / "bin" / "python"
-        version, deps = setup._versions(venv, env)
-        if any(deps.get(k) != v for k, v in setup.PINS.items()):
-            return None
-        setup._cmd([py, "-B", "-I", "-m", "pip", "--isolated", "--disable-pip-version-check",
-                    "check"], env, capture=True)
-        setup._cmd([py, "-B", "-I", "-c",
-                    "import torch, peft; from transformers import Qwen2ForCausalLM; "
-                    "assert torch.version.cuda == '12.8'"], env)
-        return version, deps
-    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError):
-        return None
-
-
-def prepare(install=True):
+def prepare(install=True, *, gpus=None):
     """Provision or check both policies, returning only portable provenance."""
+    selected = [hardware.trainer()] if gpus is None else list(gpus)
+    addresses = [g["bdf"] for g in selected]
+    if not selected or len(set(addresses)) != len(selected):
+        raise ValueError("Select one or more distinct training GPUs")
+    if len({g["training_backend"] for g in selected}) != 1:
+        raise ValueError("All training GPUs must use the same PyTorch backend")
     base = ROOT / ".local"
     base.mkdir(exist_ok=True)
-    previous = Path(os.getenv("PIVOT_PREVIOUS") or ROOT.parent / "PIVOT").expanduser().resolve() / ".local"
+    prior = os.getenv("PIVOT_PREVIOUS")
+    previous = Path(prior).expanduser().resolve() / ".local" if prior else None
     with lock(base / "policy-setup.lock"):
-        with tempfile.TemporaryDirectory(prefix="pip-", dir=base) as tmp:
-            env = setup._setup_env(tmp)
-            env.update(PYTHONDONTWRITEBYTECODE="1", HF_HUB_DISABLE_TELEMETRY="1")
-            for venv in [base / "venv", previous / "venv"]:
-                found = _existing(env, venv)
-                if found:
-                    version, deps = found
-                    log("[policy] Reusing verified training environment", venv)
-                    break
-            else:
-                if not install:
-                    raise RuntimeError("No compatible training environment. Run setup first.")
-                venv = base / "venv"
-                version, deps = setup._ensure_venv(base, env)
+        executable, runtime = setup._runtime(base, install, previous, gpu=selected[0])
+        devices = []
+        stack = {k: v for k, v in runtime.items() if k not in ("device", "dtype")}
+        for i, gpu in enumerate(selected):
+            current = runtime if i == 0 else setup._probe_device(executable, gpu)
+            if any(current[k] != v for k, v in stack.items()):
+                raise RuntimeError("Different policy runtimes across training GPUs")
+            devices.append({"device": current["device"], "dtype": current["dtype"]})
         paths = {k: str(_model(base, previous, k, install)) for k in POLICIES}
-        info = dict(policies={k: policy_id(k) for k in POLICIES}, python=version, versions=deps)
-        save(base / "scale.json", dict(executable=str(venv / "bin" / "python"), paths=paths,
-                                       identity=info))
+        info = dict(policies={k: policy_id(k) for k in POLICIES}, devices=devices, **stack)
+        # Absolute paths and physical slot addresses stay in this private cache.
+        save(base / "scale.json", dict(executable=executable, paths=paths,
+                                       addresses=addresses, identity=info))
         log("[policy] Verified both Qwen checkpoints")
         return info
 
@@ -232,10 +216,17 @@ def _load(dst, expected, prompts, need_weights=False):
     return scores
 
 
-def _execute(dst, info, train, prompts, source=None):
+def _execute(dst, info, train, prompts, source=None, *, gpu=None):
     """Only training examples and evaluation prompts enter the isolated subprocess."""
     dst.parent.mkdir(parents=True, exist_ok=True)
-    with lock(ROOT / ".local" / "scale.lock"):
+    if gpu is None:
+        gpu = hardware.trainer()
+    # Permit concurrent independent jobs while excluding duplicate fits or
+    # overlapping work on one device. Only the finished fit is committed.
+    locks = ROOT / ".local" / "locks"
+    slot_lock = locks / ("gpu-" + digest(gpu["bdf"]) + ".lock")
+    job_lock = locks / ("fit-" + digest(str(dst.resolve())) + ".lock")
+    with lock(slot_lock), lock(job_lock):
         if dst.exists():
             out = _load(dst, info, prompts, need_weights=True)
             log("[policy] Already verified", dst.name, info["method"], info["size"])
@@ -244,10 +235,13 @@ def _execute(dst, info, train, prompts, source=None):
         size = info["size"]
         if local["identity"]["policies"][size] != policy_id(size):
             raise RuntimeError("Different policy manifests. Run setup.")
-        log("[RTX 3080]", size, info["method"], "seed", info["seed"],
+        if (gpu["bdf"] not in local["addresses"]
+                or gpu["training_backend"] != local["identity"]["backend"]):
+            raise RuntimeError("Training device was not checked at setup")
+        index = local["addresses"].index(gpu["bdf"])
+        log("[policy]", gpu["id"], size, info["method"], "seed", info["seed"],
             "training pairs", len(train), "evaluation prompts", len(prompts))
-        gpu, = hardware.discover("desktop")
-        env = hardware.gpu_env(gpu)
+        env = hardware.gpu_env(gpu, training=True, python=local["executable"])
         for k in ["PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONOPTIMIZE"]:
             env.pop(k, None)
         env.update(PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1",
@@ -259,7 +253,7 @@ def _execute(dst, info, train, prompts, source=None):
             stage = job / "ready"
             stage.mkdir()
             save(stage / "input.json", info)
-            save(job / "tasks.json", dict(train=train, prompts=prompts,
+            save(job / "tasks.json", dict(train=train, prompts=prompts, device_index=index,
                                           load=str(source.resolve()) if source is not None else None))
             subprocess.run([local["executable"], "-B", "-s", "-m", "pivot.scale", str(job)],
                            env=env, cwd=ROOT, check=True, stdin=subprocess.DEVNULL)
@@ -293,9 +287,13 @@ def _worker(job):
         str(model), train, [prompts[k] for k in keys], info["seed"],
         str(stage / "adapter"), info["config"], load_dir=adapter_path,
     )
-    if any(result["metrics"]["versions"][k] != setup.PINS[k]
+    if any(result["metrics"]["versions"][k] != local["identity"]["versions"][k]
            for k in ("torch", "transformers", "peft")):
         raise RuntimeError("Unexpected training package versions")
+    index = tasks["device_index"]
+    if any(result["metrics"][k] != v for k, v in local["identity"]["devices"][index].items()):
+        raise RuntimeError("Policy device or precision changed since setup")
+    result["metrics"]["training_device_index"] = index
     scores = {k: [row[c] for c in ACTIONS] for k, row in zip(keys, result["scores"], strict=True)}
     _check_scores(scores, prompts)
     save(stage / "predictions.json", scores)
@@ -310,11 +308,11 @@ def _worker(job):
     save(stage / "finished.json", done)
 
 
-def fit(rd, size, method, seed, train, prompts, opts):
+def fit(rd, size, method, seed, train, prompts, opts, *, gpu=None):
     """Train one policy or load its exact completed run. Returns case_id -> [A..F]."""
     dst = _dest(rd, size, method, seed)
     info = _inputs(size, method, seed, train, prompts, opts)
-    return _execute(dst, info, train, prompts)
+    return _execute(dst, info, train, prompts, gpu=gpu)
 
 
 def replay(rd, size, method, seed, train, prompts, opts):
@@ -323,7 +321,7 @@ def replay(rd, size, method, seed, train, prompts, opts):
     return _load(dst, _inputs(size, method, seed, train, prompts, opts), prompts)
 
 
-def _second(rd, size, method, seed, prompts, tag, offline):
+def _second(rd, size, method, seed, prompts, tag, offline, *, gpu=None):
     src = _dest(rd, size, method, seed)
     dst = src / "extra" / _name(tag)
     original = read(src / "input.json")
@@ -334,12 +332,12 @@ def _second(rd, size, method, seed, prompts, tag, offline):
     _check(src, original, need_weights=not offline)
     info = _inputs(size, method, seed, [], prompts, original["config"],
                    parent=filehash(src / "finished.json"))
-    return _load(dst, info, prompts) if offline else _execute(dst, info, [], prompts, src)
+    return _load(dst, info, prompts) if offline else _execute(dst, info, [], prompts, src, gpu=gpu)
 
 
-def rescore(rd, size, method, seed, prompts, tag):
+def rescore(rd, size, method, seed, prompts, tag, *, gpu=None):
     """Apply an already-trained adapter to a separate frozen evaluation set."""
-    return _second(rd, size, method, seed, prompts, tag, False)
+    return _second(rd, size, method, seed, prompts, tag, False, gpu=gpu)
 
 
 def rescore_replay(rd, size, method, seed, prompts, tag):
@@ -356,28 +354,30 @@ def _verify_reload(a, b):
     if any(delta > tolerance for delta, tolerance in diffs):
         raise RuntimeError(f"Excessive adapter reload drift. Max absolute logit error {worst:.6g}")
     if worst:
-        log("[RTX 3080] Warning: small BF16 drift after exact adapter reload, "
+        log("[policy] Warning: small numerical drift after exact adapter reload, "
             f"max absolute logit error {worst:.6g}")
     return worst
 
 
-def preflight():
+def preflight(*, gpu=None):
     """Fresh real GPU optimization and separate-process adapter reload before long jobs."""
-    opts = dict(epochs=1, batch_size=2, accum=1, eval_batch_size=16, max_length=1536)
-    prompts = {str(i): f"Trial {i}. " + "value " * (500 + i) + "\nA or B?" for i in range(16)}
+    # Exercise the configured batch sizes, including reduced-memory replications.
+    opts = dict(read(ROOT / "configs/followup.json")["adapter"], epochs=1, accum=1)
+    count = max(opts["batch_size"], opts["eval_batch_size"])
+    prompts = {str(i): f"Trial {i}. " + "value " * (500 + i % 16) + "\nA or B?" for i in range(count)}
     tiny = [dict(prompt=v, choices=ACTIONS, chosen="A", rejected="B")
-            for v in list(prompts.values())[:2]]
+            for v in list(prompts.values())[:opts["batch_size"]]]
     peaks = {}
     for size in POLICIES:
         with tempfile.TemporaryDirectory(dir=ROOT / ".local", prefix="preflight-") as tmp:
-            a = fit(tmp, size, "smoke", 89, tiny, prompts, opts)
-            b = rescore(tmp, size, "smoke", 89, prompts, "repeat")
+            a = fit(tmp, size, "smoke", 89, tiny, prompts, opts, gpu=gpu)
+            b = rescore(tmp, size, "smoke", 89, prompts, "repeat", gpu=gpu)
             _verify_reload(a, b)
             metrics = read(_dest(tmp, size, "smoke", 89) / "metrics.json")
             if metrics["optimizer_steps"] != 1 or metrics["trainable_params"] <= 0:
                 raise RuntimeError(f"{size} policy did not train")
             peaks[size] = metrics["peak_allocated_bytes"]
-            log("[RTX 3080]", size, "preflight and reload passed, peak MiB", peaks[size] // 2**20)
+            log("[policy]", size, "preflight and reload passed, peak MiB", peaks[size] // 2**20)
     return peaks
 
 

@@ -15,7 +15,6 @@ from zipfile import ZipFile
 
 BASE = "runs/study2/"
 SEEDS = [101, 202, 303, 404, 505]
-GPUS = ["xtx1", "xtx2", "xtx3", "vii1", "vii2", "vii3", "vii4"]
 ACTIONS = ["keep", "ship1", "ship2", "probe1", "probe2", "ask"]
 METHODS = ["counterfactual", "terminal"]
 MEMBERS = ["cases.jsonl"] + [
@@ -62,9 +61,10 @@ def extract(source, destination):
                 ):
                     cells[r["block"], r["gpu"]].append(r)
         blocks = sorted({b for b, _ in cells})
-        require(len(blocks) == 36 and len(cells) == 252, "Incorrect primary grid")
+        devices = list(dict.fromkeys(device for _, device in cells))
+        require(devices and len(cells) == len(blocks) * len(devices), "Incorrect primary grid")
         ids = {r["case_id"] for cell in cells.values() for r in cell}
-        require(len(ids) == 1008, "Case identifiers are incomplete")
+        require(len(ids) == 4 * len(cells), "Case identifiers are incomplete")
         with destination.open("w", encoding="ascii") as out:
             for s, seed in enumerate(SEEDS):
                 predictions = [
@@ -72,7 +72,7 @@ def extract(source, destination):
                     for arm in METHODS
                 ]
                 for b, block in enumerate(blocks):
-                    for g, gpu in enumerate(GPUS):
+                    for g, gpu in enumerate(devices):
                         rows = sorted(cells[block, gpu], key=lambda r: r["case_id"])
                         require(len(rows) == 4, "Expected four cases in each cell")
                         for i, r in enumerate(rows):

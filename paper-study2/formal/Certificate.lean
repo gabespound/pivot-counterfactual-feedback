@@ -8,7 +8,10 @@ the separate seed vector. Positive gains favor the first policy.
 
 namespace Pivot
 
-def denominator : Int := 2^56 * 16 * 36 * 7 * 5
+/-- Size of the finite sample covered by the certificate. -/
+def matchedCells : Nat := 1260
+
+def denominator : Int := 2^56 * 16 * Int.ofNat matchedCells
 
 def blocks : List Int :=
   [-1848856699012109520, -1194735156396902832, 499977294288242856,

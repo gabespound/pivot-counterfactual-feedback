@@ -9,3 +9,38 @@ __pycache__/
 .venv/
 *.gguf
 *.safetensors
+
+# Local environments, measurements, models and logs.
+.local/
+runs/
+return/
+PIVOT2/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+*.pid
+*.gguf
+*.safetensors
+*.part
+*.partial
+.env
+.env.*
+!.env.example
+# LaTeX build outputs. The paper, figures and compiled bibliography are tracked.
+*.aux
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+
+# Versioned experiment inputs and research outputs.
+!/configs/*.json
+!/paper-study2/study/configs/*.json
+!/paper-study2/stats/*.json
+!/paper-study2/stats/*.csv
+!/paper-study2/paper/*.pdf
+!/paper-study2/paper/*.bbl
+!/paper-study2/paper/figures/*.pdf

@@ -32,7 +32,7 @@ class BundleTests(unittest.TestCase):
                     down = root / path.relative_to(ROOT)
                     down.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, down)
-            for key in [".local/private.key", "runs/demo/_host/cluster/log"]:
+            for key in [".local/private.key", "runs/demo/_host/remote/log"]:
                 secret = root / key
                 secret.parent.mkdir(parents=True, exist_ok=True)
                 secret.write_text("exclude me")
@@ -46,9 +46,10 @@ class BundleTests(unittest.TestCase):
                     timeout=120,
                 )
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
-                return result.stderr
+                return result.stderr + result.stdout
 
             run(root, "demo")
+            self.assertIn("Simulated scores", run(root, "status", "demo"))
             z = root / "return/PIVOT2-demo-results.zip"
             self.assertGreater(verify(z), 20)
             extracted = Path(t) / "archive"

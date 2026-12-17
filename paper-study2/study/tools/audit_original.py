@@ -21,7 +21,6 @@ OPS = ("keep", "ship1", "ship2", "probe1", "probe2", "ask")
 LETTERS = "ABCDEF"
 CF, TERM = "counterfactual", "terminal"
 ARMS = [CF, TERM, "bandit"]
-SLOTS = {"xtx1", "xtx2", "xtx3", "vii1", "vii2", "vii3", "vii4", "rtx3080"}
 
 
 def check(ok, reason):
@@ -51,7 +50,28 @@ def grouped(z, path):
             yield json.loads(line)
 
 
-def measurements(rows, config, confirm=False):
+def cohorts(config, manifest, cases):
+    """Map archived device IDs to display ordinals and validate transfer isolation."""
+    primary = {r["gpu"] for r in cases if r["split"] == "test"}
+    transfer = {r["gpu"] for r in cases if r["split"] == "transfer"}
+    train = {r["gpu"] for r in cases if r["split"] == "train"}
+    check(primary and train == primary and not primary & transfer, "invalid evaluation split")
+    ids = list(dict.fromkeys(r["gpu"] for r in cases))
+    check(set(ids) == primary | transfer, "unassigned measurement device")
+    if "devices" in config:
+        layout = config["devices"]
+        expected = {g["id"]: g["role"] for g in layout}
+        actual = {g: "primary" if g in primary else "transfer" for g in ids}
+        check(len(expected) == len(layout) and expected == actual, "device roles differ")
+    else:
+        observed = [g["id"] for host in manifest["machines"].values()
+                    for g in host.get("gpus", [])]
+        check(set(observed) == set(ids) and len(observed) == len(ids), "inventory mismatch")
+    labels = {g: f"device{i}" for i, g in enumerate(ids, start=1)}
+    return labels, {g: labels[g] for g in primary}, transfer
+
+
+def measurements(rows, config, devices, confirm=False):
     """Recompute the raw grid and summaries used in all six actions."""
     n_pre = config["probe_reps"]
     reps = config["repeats"] - (n_pre if confirm else 0)
@@ -61,10 +81,9 @@ def measurements(rows, config, confirm=False):
         if not confirm or b["split"] == "test"
         for w in (["target"] if confirm else ["preview", "target"])
     }
-    gpus = SLOTS - {"rtx3080"} if confirm else SLOTS
     todo = {
         (g, c["name"], w, i)
-        for g in gpus
+        for g in devices
         for c in config["configs"]
         for w in workload
         for i in range(reps)
@@ -86,7 +105,7 @@ def measurements(rows, config, confirm=False):
         spread = max(q["offset_ms"] for q in req)
         max_spread = max(max_spread, spread)
         if spread > 5:
-            outliers.append({"gpu": g, "config": c, "task": task, "rep": rep, "spread_ms": spread})
+            outliers.append({"gpu": devices[g], "config": c, "task": task, "rep": rep, "spread_ms": spread})
         check(sorted(q["client"] for q in req) == list(range(conc)), "request mismatch")
         for q in req:
             key = (task, rep, q["client"])
@@ -284,7 +303,7 @@ def summarize(rows, config, table, confirm, logits, reported):
     n = len(rows)
     blocks = Counter(r["block"] for r in rows)
     check(
-        len(set(blocks.values())) == 1 and len(blocks) == len(config["blocks"]) // 2,
+        len(set(blocks.values())) == 1 and set(blocks) == {b["name"] for b in config["blocks"] if b["split"] == "test"},
         "require balanced PIVOT v1 blocks",
     )
     states = [reconstruct(r, config, table, confirm) for r in rows]
@@ -429,11 +448,13 @@ def audit(path):
         def csv_table(k):
             return list(csv.DictReader(io.StringIO(z.read(base + k + ".csv").decode())))
 
-        check(not data("manifest")["simulated"], "refuse synthetic demo")
+        manifest = data("manifest")
+        check(not manifest["simulated"], "refuse synthetic demo")
         config = data("config")
-        table, n, w_time = measurements(records("waves"), config)
-        confirm, n_confirm, c_time = measurements(records("confirm"), config, True)
         cases = list(records("cases"))
+        devices, primary, transfer = cohorts(config, manifest, cases)
+        table, n, w_time = measurements(records("waves"), config, devices)
+        confirm, n_confirm, c_time = measurements(records("confirm"), config, primary, True)
         catalog = {r["case_id"]: r for r in cases}
         check(len(catalog) == len(cases), "duplicate case")
         training = [r for r in cases if r["split"] == "train"]
@@ -466,11 +487,13 @@ def audit(path):
         for key in ("training_cases", "matched_pairs", "changed_labels"):
             check(info["training"][key] == diagnostics[key], "training counts disagree")
         check(
-            info["critic"]["all"]["YY"] + info["critic"]["all"]["XX"]
+            info["critic"]["all"].get("YY", 0) + info["critic"]["all"].get("XX", 0)
             == diagnostics["critic_order_disagreements"],
             "vote counts disagree",
         )
         for split in ["test", "transfer", "confirmation"]:
+            if split == "transfer" and not transfer:
+                continue
             second = split == "confirmation"
             named = "test" if second else split
             ev = [r for r in cases if r["kind"] == "neutral" and r["split"] == named]

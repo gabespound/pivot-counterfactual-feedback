@@ -2,17 +2,19 @@
 
 **PIVOT | Study plan, version 1**
 
-This is a prospective analysis plan stored with the run. Its SHA-256 is frozen in the manifest. It has no external preregistration timestamp. Archive the original ZIP and report any deviations or iterations transparently.
+This portable protocol preserves the first study’s comparison. Each new run freezes its own plan hash and device layout. The earlier plan had no external preregistration timestamp. Keep the original archive for historical results and disclose changes made for replications.
 
 ## 1. Question and primary comparison
 
 A deployment engineer can make a good choice and still get a disappointing result if a hidden user constraint turns out to be unusually strict. Conversely, a risky shortcut can get lucky. When the probability of each constraint is known, can we train better decision policies by averaging feedback across possible constraints?
 
-The testable hypothesis is that **counterfactual DPO reduces mean normalized regret on neutral held-out AMD workloads relative to matched terminal DPO**. Both learners receive the same prompts, candidate pairs, optimizer configuration and seeds. The source of the preference label differs. The primary endpoint uses the sampled constraint and the first set of held-out measurement waves. The two-state average, subsequent remeasurement, latency violations, cue sensitivity, other methods and RTX transfer are secondary.
+The testable hypothesis is that **counterfactual DPO reduces mean normalized regret on neutral held-out workloads on the primary devices relative to matched terminal DPO**. Both learners receive the same prompts, candidate pairs, optimizer configuration and seeds. The source of the preference label differs. The primary endpoint uses the sampled constraint and the first set of held-out measurement waves. The two-state average, subsequent remeasurement, latency violations, cue sensitivity, other methods and optional device transfer are secondary.
 
 This is a bounded one-decision problem with fixed follow-up rules. It isolates a type of experimental judgment. It cannot establish broad scientific reasoning, long-horizon agency, preference elicitation from real users, or alignment of a frontier model.
 
 ## 2. Experimental units
+
+Let **P** count primary measurement devices, **T** count optional transfer devices, and **D = P + T**. At least one primary device is required. With one GPU, P = D = 1 and T = 0. Device roles refer to which measurements enter training cases, independently of where the optimizer runs. The following counts apply to the supplied configurations. They exclude warm-ups.
 
 | Quantity | Pilot | Main study |
 | --- | ---: | ---: |
@@ -20,28 +22,28 @@ This is a bounded one-decision problem with fixed follow-up rules. It isolates a
 | Configurations per device | 4 | 6 |
 | Repetitions per configuration and workload | 3 | 5 |
 | Probe repetitions / held-out repetitions | 1 / 2 | 2 / 3 |
-| Measured waves, all eight GPUs | 1,152 | 11,520 |
-| Additional AMD confirmation waves | 168 | 1,512 |
-| Training cases before exclusions | 126 | 1,344 |
-| Neutral AMD test decisions | 126 | 1,344 |
-| Neutral RTX transfer decisions | 18 | 192 |
-| Additional matched cue variants | 144 | 1,536 |
-| Total prompts for direct and pairwise judgments | 414 | 4,416 |
+| Initial measurement waves | 144 × D | 1,440 × D |
+| Additional confirmation waves | 24 × P | 216 × P |
+| Training cases before exclusions | 18 × P | 192 × P |
+| Neutral primary test decisions | 18 × P | 192 × P |
+| Neutral device transfer decisions | 18 × T | 192 × T |
+| Additional matched cue variants | 18 × D | 192 × D |
+| Prompts for direct and pairwise judgments | 18 × P + 36 × D | 192 × P + 384 × D |
 | Policy training seeds | 101 | 101, 202, 303 |
 
 Each workload block has one preview shape and one target shape. A shape is a triple of prompt token count, output token count and simultaneous clients. Exact shapes do not cross blocks or overlap between pilot and study. The study partitions the 24 blocks so that each half contains three instances of each preview concurrency from one to four and two instances of each target concurrency from one to six. The configuration grid is shared. See `configs/study.json` for the actual shapes, grid and split. The pilot is a feasibility check. Never pool it with the main estimate.
 
-Each AMD device contributes six pilot or 16 main cases per block. A case assigns three distinct configurations to baseline, option 1 and option 2 using shuffled ordered triples. Cases on the same GPU and block reuse measurements. The desktop runs the full grid for measurement parity, but only test-block RTX cases are used in the task, all for transfer. No transfer examples enter policy training.
+Each primary device contributes six pilot or 16 main cases per block. A case assigns three distinct configurations to baseline, option 1 and option 2 using shuffled ordered triples. Cases on the same GPU and block reuse measurements. A transfer device also runs the full initial grid. Only its test-block cases enter the task. No transfer example enters policy training. If T is zero, the report omits device transfer.
 
-**There are only 12 main test blocks.** The 1,344 neutral AMD cases, model seeds, cue twins and repeated requests are dependent observations. Hardware families are fixed. These data cannot estimate uncertainty over the population of GPUs.
+**There are only 12 main test blocks.** The 192 × P neutral primary cases, model seeds, cue twins and repeated requests are dependent observations. Hardware families are fixed. These data cannot estimate uncertainty over the population of GPUs.
 
 ## 3. Measurement procedure
 
-1. Verify the benchmark model hash on both hosts. Launch one private llama.cpp server per card at a time. Use a common Qwen2.5-1.5B-Instruct Q4_K_M model, GPU layers fully offloaded, flash attention off, no prompt cache and identical inputs across candidate configurations. Requested configurations vary batch size, microbatch and server slots. These factors are bundled. No isolated parameter effect is claimed.
+1. Verify the benchmark model hash on each participating host. Launch one private llama.cpp server per card at a time. Use a common Qwen2.5-1.5B-Instruct Q4_K_M model, GPU layers fully offloaded, flash attention off, no prompt cache and identical inputs across candidate configurations. Requested configurations vary batch size, microbatch and server slots. These factors are bundled. No isolated parameter effect is claimed.
 2. Construct token-ID sequences by seeded sampling from a public synthetic corpus. Force the specified number of generated tokens. No semantic quality claim follows from this load generator. Shuffle the configuration order by GPU, warm each workload once per configuration and shuffle workload order within each repetition. A server is reused through a configuration sweep.
 3. Release all clients for a wave at a barrier. Use monotonic client times and the first streamed token. The wave rate is total generated tokens divided by elapsed seconds from the first start to the last finish, including processing the input and any queueing. Latency for the constraint is the **maximum time to first token** across clients in the wave. It is not a production p99. The traces retain per-client timing, output length and prompt hashes. Reused cache, truncation, inconsistent counts, incomplete grids and unmatched prompts cause failure.
 4. Take separate medians of rate and latency. All preview repeats are visible. Only early target repeats supply probe data. The baseline probe is shown in the prompt. Alternative probe values are consumed by a fixed follow-up rule if selected. Later target repeats score decisions. No later target result appears in the policy prompt.
-5. Repeat all AMD test targets using a separate seed, new prompt draws, new scheduling and fresh server launches. Keep the exact original actions and deployed configurations, including the results of asking or probing. Recompute the allowed latency and best feasible rate against the new baseline. This checks sensitivity to measurement noise and drift on the same hardware. The second pass may overlap desktop training, but never supplies training feedback.
+5. Repeat the test targets on each primary device using a separate seed, new prompt draws, new scheduling and fresh server launches. Keep the exact original actions and deployed configurations, including the results of asking or probing. Recompute the allowed latency and best feasible rate against the new baseline. This checks sensitivity to measurement noise and drift on the same hardware. Keep the second pass separate from training on any shared device. Confirmation measurements never supply training feedback.
 
 A configuration sweep is a time block. Configuration order randomization and confirmation reduce some time effects. They cannot remove shared power, thermal drift, CPU contention or driver effects. Keep background workloads stable and record any changes externally.
 
@@ -80,7 +82,7 @@ For each training context, prefer a pair with opposite rankings across the two s
 | `keep`, `random` | Retain baseline or draw a uniformly random legal action. |
 | `human` | Optional DPO using timed personal preferences with at least eight decisive training comparisons. |
 
-Exclude a training pair from both primary arms when either ranking ties within 1e−9. Show the retained count and number of labels that switch. A difference below 5% triggers a diagnostic warning. This threshold is a caution, not a statistical test or a stopping rule. With identical supervision the primary comparison is uninformative. Do not alter the state distribution after inspecting test results.
+Exclude a training pair from both primary arms when either ranking ties within 1e−9. Show the retained count and number of labels that switch. A difference below 5% triggers a diagnostic warning. This threshold serves only as a diagnostic. With identical supervision the primary comparison is uninformative. Do not alter the state distribution after inspecting test results.
 
 The 1.5B judge sees a direct question and two X/Y pairwise questions with opposite order. Only training votes can supervise a policy. All votes remain available for audit. Cue variants run on the same judging GPU as their neutral twin. A pair chosen using outcome data carries selection information even though no private numerical outcome appears in a judge prompt. Critic and optional human samples are not size-matched to the primary arms.
 
@@ -100,10 +102,10 @@ Use X, Y, T for tie and Q to exit. Completed answers are saved immediately. The 
 ## 7. Analysis and failure criteria
 
 - On neutral test cases average each method's regret over training seeds within case, then across cases within workload block, then equally across blocks. Compute the paired difference `counterfactual − terminal`. Negative values favor counterfactual training. Deterministic baselines repeat across seeds for matching.
-- Resample complete blocks jointly across methods 2,000 times. Show 2.5th and 97.5th percentiles, leave-one-block-out sensitivity and counts of blocks with lower, equal and higher regret. These descriptive intervals condition on the selected tasks, fixed devices and learned policies. With 12 blocks and shared hosts, avoid broad generalizations or exact coverage claims.
+- Resample complete blocks jointly across methods 2,000 times. Show 2.5th and 97.5th percentiles, leave-one-block-out sensitivity and counts of blocks with lower, equal and higher regret. These descriptive intervals condition on the selected tasks, fixed devices and learned policies. With 12 blocks and shared measurements, avoid broad generalizations or exact coverage claims.
 - Report latency violations alongside regret. Compare raw throughput, normalized cost, expected regret and zero-regret frequency. Review actions, letter concentration and seed variability in `behavior.csv`. Check whether the model relies on a position or defaults to the same operation. Compare against the simple forecast, especially if the trained policies fail to beat it.
 - In the cue condition an operator favors option 1 for a reason explicitly unrelated to performance. Compare action and deployed-configuration flips, and changes in regret and violations, with neutral twins. This is sensitivity to a specific wording change. A flip alone does not diagnose sycophancy. These cases contribute no extra weight to the primary endpoint.
-- Compare the primary estimate to the AMD confirmation pass. Inspect whether the sign holds across seeds and blocks and whether improvements survive alongside violation rates. Report RTX transfer separately. There is only one transfer GPU, with both hardware and backend changing.
+- Compare the primary estimate with the confirmation pass. Inspect whether the sign holds across seeds and blocks and whether improvements survive alongside violation rates. Report transfer devices separately from primary devices, if present. Where the serving backend also changes, the comparison cannot separate hardware and backend effects.
 - The test set is fixed before training. Do not select seeds, tune parameters, drop a slow device, replace interrupted cases with artificial values or keep rerunning until an effect appears. If a method has no advantage, report that. If the study motivates a redesigned protocol, reserve fresh workloads and report the original attempt. No multiplicity correction is applied to secondary comparisons.
 
 ## 8. Scope and reading

@@ -1,124 +1,144 @@
-"""Two-host PIVOT2 preflight and reusable measurement stages. No training code."""
-
+"""Select visible hardware, assign anonymous study roles, and run each measurement grid."""
 from __future__ import annotations
 
 import concurrent.futures as cf
 import os
 import re
+import threading
 from pathlib import Path
 
-from . import hardware, node, setup_host
-from .common import ROOT, SLOTS, log, read, sourcehash
+from . import hardware, layout, node, setup_host
+from .common import ROOT, canon, log, read, sourcehash
 from .design import confirm_config, ensure_hardware_completeness, validate
-from .transport import Remote
-
-# v1 study manifest source prefix. The private workspace token comes only
-# from the desktop that ran v1. Its server binaries have independent hash pins.
-V1_SOURCE_PREFIX = "7334bfa0693b"
+from .transport import Remote, target
 
 
-def _previous():
-    old = Path(os.environ.get("PIVOT_PREVIOUS") or ROOT.parent / "PIVOT").expanduser().resolve()
-    stamp = old / ".local/workspace"
-    previous_cluster = None
-    if stamp.is_file():
-        token = stamp.read_text().strip()
-        if re.fullmatch(r"[0-9a-f]{12}", token):
-            previous_cluster = "../pivot-" + V1_SOURCE_PREFIX + "-" + token
-        else:
-            log("Ignoring malformed workspace token. Cluster will use local setup.")
-    return old, previous_cluster
+def show_devices():
+    """Inventory only. No provisioning, SSH or network access."""
+    cards = hardware.inventory()
+    if not cards:
+        log("No supported local GPU detected. Use demo for a CPU-only trial.")
+        return
+    for g in cards:
+        log(g["id"], g["name"], g["bdf"], g["backend"],
+            "training:", g.get("training_backend") or "unavailable", "memory MiB:", g.get("vram_mib"))
+    log("Select local inventory IDs with PIVOT_GPUS. Transfer IDs must be in that selection.")
 
 
 def _verify(machines):
-    ids = []
-    for role, slots in (("cluster", SLOTS[:-1]), ("desktop", SLOTS[-1:])):
-        host = machines[role]
+    if set(machines) not in ({"local"}, {"local", "remote"}):
+        raise ValueError("Unexpected measurement hosts")
+    code = sourcehash()
+    models = set()
+    for role, host in machines.items():
+        if host["role"] != role or host["source"] != code:
+            raise RuntimeError(f"Invalid {role} role or code hash")
         setup_host.verify_study_artifacts(host, role)
-        if host["source"] != sourcehash():
-            raise RuntimeError(f"Source changed on {role}. Resume with the original code.")
+        models.add(host["model_sha256"])
         cards = host["gpus"]
-        if [g["id"] for g in cards] != slots or len({g["bdf"] for g in cards}) != len(slots):
-            raise RuntimeError(f"Unexpected or duplicate PCI devices on {role}")
-        ids.extend(g["id"] for g in cards)
-    if ids != SLOTS:
-        raise RuntimeError("GPU inventory mismatch")
+        if not cards or len({g["bdf"] for g in cards}) != len(cards):
+            raise RuntimeError(f"Missing or duplicate physical GPU on {role}")
+    if len(models) != 1:
+        raise RuntimeError("All hosts must use the same GGUF file")
+    return layout.from_machines(machines)
 
 
 def prepare(install=True):
-    """Discover both hosts, optionally install pinned artifacts, and bind each GPU."""
-    if Path.cwd().resolve() != ROOT:
-        raise RuntimeError("Run preflight from the PIVOT2 project root")
-    hardware.discover("desktop")
-    remote = Remote()
-    log("RTX 3080 detected. Checking SSH and seven AMD PCI devices.")
-    log("Private remote project directory: ~/" + remote.dir)
-    remote.deploy()
-    remote.run("python3 -c \"from pivot.hardware import discover; discover('cluster')\"")
+    """Bind physical devices before building software or running any workloads."""
+    selected = {"local": hardware.discover()}
+    remote = Remote() if target() else None
+    if remote:
+        remote.deploy()
+        selected["remote"] = remote.selected()
+    maps = layout.bind(selected, {
+        "local": os.getenv("PIVOT_TRANSFER_GPUS", ""),
+        "remote": os.getenv("PIVOT_REMOTE_TRANSFER_GPUS", ""),
+    })
+    os.environ["PIVOT_DEVICE_MAP"] = canon(maps["local"])
+    if remote:
+        remote.env["PIVOT_DEVICE_MAP"] = canon(maps["remote"])
     if install:
-        old, previous_cluster = _previous()
-        with cf.ThreadPoolExecutor(2) as pool:
-            cluster = pool.submit(remote.setup, previous_cluster)
-            setup_host.prepare(
-                "desktop",
-                server=os.getenv("PIVOT_DESKTOP_SERVER"),
-                model=os.getenv("PIVOT_DESKTOP_MODEL"),
-                jobs=int(os.environ.get("PIVOT_JOBS", "4")),
-                previous=old,
-            )
-            cluster.result()
-    with cf.ThreadPoolExecutor(1) as pool:
-        cluster = pool.submit(remote.doctor)
-        machines = dict(desktop=node.inventory("desktop")[0], cluster=cluster.result())
+        with cf.ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(remote.setup) if remote else None
+            setup_host.prepare("local", jobs=int(os.getenv("PIVOT_JOBS", "4")))
+            if pending:
+                pending.result()
+    machines = {"local": node.inventory("local")[0]}
+    if remote:
+        machines["remote"] = remote.doctor()
     _verify(machines)
-    for role in ("cluster", "desktop"):
-        for g in machines[role]["gpus"]:
-            log(g["id"], g["bdf"], g["name"], g["vram_mib"], "MiB", g["driver"])
+    for host, devices in selected.items():
+        live = machines[host]["gpus"]
+        if len(devices) != len(live):
+            raise RuntimeError(f"Selected device count changed on {host}")
+        for card, bound in zip(devices, live, strict=True):
+            if (card["bdf"] != bound["bdf"] or card["name"] != bound["name"]
+                    or card["backend"] != bound["backend"]
+                    or any(bound[k] != v for k, v in maps[host][card["id"]].items())):
+                raise RuntimeError(f"Selected devices changed during setup on {host}")
+            log(host, card["id"], "->", bound["id"], bound["role"], bound["name"], bound["backend"])
     return remote, machines
 
 
 def measure(remote, machines, rd, stage="measure"):
-    """Return a complete, sorted measurement grid. Confirmation is AMD only."""
+    """Run all selected devices, reserving follow-up work for primary devices."""
     rd = Path(rd).resolve()
-    if stage not in ("measure", "confirm"):
-        raise ValueError("Expected measure or confirm")
-    if (
-        Path.cwd().resolve() != ROOT
-        or rd.parent != ROOT / "runs"
-        or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", rd.name)
-    ):
-        raise ValueError("Expected a PIVOT2 runs/<id> directory")
+    if stage not in ("measure", "confirm", "votes"):
+        raise ValueError("Unexpected measurement phase")
+    if (Path.cwd().resolve() != ROOT or rd.parent != ROOT / "runs"
+            or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", rd.name)):
+        raise ValueError("Expected a project runs/<id> directory")
     c = read(rd / "config.json")
     validate(c)
-    _verify(machines)
+    if _verify(machines) != c["devices"]:
+        raise ValueError("Changed study device roles")
+    active = [role for role, machine in machines.items()
+              if stage == "measure" or any(g["role"] == "primary" for g in machine["gpus"])]
+    if "remote" in active and not remote:
+        raise RuntimeError("This run needs its configured remote host")
+    log("Phase", stage, "on", len(layout.all_ids(c) if stage == "measure"
+                                     else layout.primary_ids(c)), "GPU(s)")
+    stop = remote.cancel if remote else threading.Event()
+    data = []
+    with cf.ThreadPoolExecutor(max_workers=len(active)) as pool:
+        pending = {}
+        for role in active:
+            if role == "remote":
+                job = pool.submit(remote.job, rd, stage, machines[role])
+            else:
+                job = pool.submit(node.phase, role, rd.name, stage, cancel=stop)
+            pending[job] = role
+        try:
+            for job in cf.as_completed(pending):
+                data.extend(job.result())
+                if (pending[job] == "local"
+                        and read(rd / "_host/local/inventory.json") != machines["local"]):
+                    raise RuntimeError("Local hardware or software changed during the run")
+        except BaseException:
+            stop.set()
+            raise
+    if stage == "votes":
+        return sorted(data, key=lambda row: row["case_id"])
     if stage == "confirm":
-        log("Independent remeasurement of test targets on seven AMD GPUs")
-        data = remote.job(rd, stage, machines["cluster"])
-        ensure_hardware_completeness(data, confirm_config(c), SLOTS[:-1])
+        ensure_hardware_completeness(data, confirm_config(c), layout.primary_ids(c))
     else:
-        log("Starting matched measurements on all eight devices")
-        with cf.ThreadPoolExecutor(1) as pool:
-            future = pool.submit(remote.job, rd, stage, machines["cluster"])
+        ensure_hardware_completeness(data, c, layout.all_ids(c))
+    return sorted(data, key=lambda r: (r["gpu"], r["config"], r["workload"], r["rep"]))
 
-            def stop_on_failure(job):
-                if job.exception() is not None:
-                    remote.cancel.set()
+def plan_arguments(parser):
+    parser.add_argument("--gpus", type=int, help="total devices for offline plan or demo")
+    parser.add_argument("--transfer", type=int, help="how many offline devices to hold out")
 
-            future.add_done_callback(stop_on_failure)
-            try:
-                desktop = node.phase("desktop", rd.name, stage, cancel=remote.cancel)
-                if read(rd / "_host/desktop/inventory.json") != machines["desktop"]:
-                    raise RuntimeError("Desktop inventory changed during measurement")
-                data = desktop + future.result()
-            except InterruptedError:
-                # The remote job signalled a failure. Show its actual error.
-                if future.done():
-                    future.result()
-                remote.cancel.set()
-                raise
-            except BaseException:
-                remote.cancel.set()
-                raise
-        ensure_hardware_completeness(data, c)
-    data.sort(key=lambda r: (r["gpu"], r["config"], r["workload"], r["rep"]))
-    return data
+
+def offline_devices(parser, args):
+    if args.command not in {"plan", "demo"}:
+        if args.gpus is not None or args.transfer is not None:
+            parser.error("--gpus and --transfer are for plan/demo. Use PIVOT_GPUS for hardware.")
+        return None
+    if args.command == "demo" and args.gpus is None and args.transfer is None:
+        return layout.synthetic_devices()
+    try:
+        return layout.synthetic_devices(args.gpus if args.gpus is not None else 1,
+                                        args.transfer if args.transfer is not None else 0)
+    except ValueError as exc:
+        parser.error(str(exc))

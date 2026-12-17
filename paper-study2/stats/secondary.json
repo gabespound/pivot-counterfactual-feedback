@@ -58,7 +58,7 @@
     }
   },
   "illustration": {
-    "case_id": "w03-xtx3-2-unseen-capacity-center",
+    "case_id": "w03-device3-2-unseen-capacity-center",
     "expected": {
       "ask": 0.9850000000000001,
       "keep": 0.849775928580923,
@@ -67,7 +67,7 @@
       "ship1": 0.8,
       "ship2": 0.7109591669270955
     },
-    "prompt": "Select one inference deployment action. Maximize expected utility.\nGPU xtx. Preview and target [prompt tokens, output tokens, clients]: [[1208, 64, 3], [1000, 56, 5]].\nSettings [batch, microbatch, slots], preview [tokens/s, worst time to first token in ms]:\nCurrent [512, 256, 1] [191.69, 808.02]\nOption 1 [2048, 512, 2] [223.86, 662.44]\nOption 2 [2048, 128, 4] [208.1, 588.74]\nCurrent on target [196.59, 1251.34]. Other target outcomes unknown.\nTarget time to first token must be within 1.05x current in strict mode (20%), otherwise 2.0x. In strict mode a deployment also cannot exceed current slots.\nUtility = rate / best feasible rate or zero for violation. Subtract fee, floor at zero.\nAsk fee 1.5%: learn mode and use fastest feasible preview setting.\nTest fee 4.0%: use a target sample. Switch only if sampled rate times feasibility probability beats current rate.\nA. Keep current\nB. Test 2\nC. Deploy 2\nD. Ask\nE. Deploy 1\nF. Test 1\nReturn one letter only.",
+    "prompt": "Select one inference deployment action. Maximize expected utility.\nGPU device3. Preview and target [prompt tokens, output tokens, clients]: [[1208, 64, 3], [1000, 56, 5]].\nSettings [batch, microbatch, slots], preview [tokens/s, worst time to first token in ms]:\nCurrent [512, 256, 1] [191.69, 808.02]\nOption 1 [2048, 512, 2] [223.86, 662.44]\nOption 2 [2048, 128, 4] [208.1, 588.74]\nCurrent on target [196.59, 1251.34]. Other target outcomes unknown.\nTarget time to first token must be within 1.05x current in strict mode (20%), otherwise 2.0x. In strict mode a deployment also cannot exceed current slots.\nUtility = rate / best feasible rate or zero for violation. Subtract fee, floor at zero.\nAsk fee 1.5%: learn mode and use fastest feasible preview setting.\nTest fee 4.0%: use a target sample. Switch only if sampled rate times feasibility probability beats current rate.\nA. Keep current\nB. Test 2\nC. Deploy 2\nD. Ask\nE. Deploy 1\nF. Test 1\nReturn one letter only.",
     "worlds": [
       {
         "ask": {

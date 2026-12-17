@@ -121,9 +121,9 @@ def served(server, model, device, env, config, ctx_per_slot, log_path):
         raise ValueError(f"expected a single verified backend device, got {device!r}")
     if device == "CUDA0":
         if not re.fullmatch(r"GPU-[a-fA-F0-9-]{36}", env.get("CUDA_VISIBLE_DEVICES", "")):
-            raise ValueError("verify and isolate the desktop by GPU UUID before serving")
+            raise ValueError("verify and isolate one CUDA device by GPU UUID before serving")
     elif not re.fullmatch(r"pci-[a-fA-F0-9_]+!", env.get("DRI_PRIME", "")):
-        raise ValueError("verify and isolate one RADV PCI address before serving")
+        raise ValueError("verify and isolate one Vulkan PCI address before serving")
     if not Path(model).is_file():
         raise FileNotFoundError(model)
     if config["flash"] not in ("on", "off"):

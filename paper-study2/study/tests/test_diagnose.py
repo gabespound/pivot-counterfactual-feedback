@@ -21,8 +21,8 @@ def case(name="example", split="test", price="center", fee=0.015, mode="latency"
         "case_id": name,
         "block": "first" if split == "train" else "second",
         "split": split,
-        "gpu": "xtx1",
-        "family": "xtx",
+        "gpu": "gpu0",
+        "family": "family0",
         "features": f,
         "menu": "seen",
         "price": price,
@@ -116,12 +116,23 @@ class TestClarification(unittest.TestCase):
         with self.assertRaises(ValueError):
             diagnose.baselines(tr, ev * 2)
 
+    def test_train_only_family_encoding(self):
+        row = case("sample")
+        proxy = diagnose._proxy(row)
+        simple = diagnose._features(row, proxy, 1)
+        cols = ("family1", "family2")
+        unseen = diagnose._features(dict(row, family="unseen"), proxy, 1, cols)
+        seen = diagnose._features(dict(row, family="family2"), proxy, 1, cols)
+        self.assertEqual(len(unseen), len(simple) + len(cols))
+        self.assertEqual(unseen[2:4], [0, 0])
+        self.assertEqual(seen[2:4], [0, 1])
+
     def test_partition(self):
         tr, ev = case("fit", split="train"), case()
         for bad in (
             dict(tr, split="test"),
             dict(tr, menu="unseen"),
-            dict(tr, gpu="rtx3080"),
+            dict(tr, split="transfer"),
             dict(tr, block=ev["block"]),
         ):
             with self.assertRaises(ValueError):

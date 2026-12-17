@@ -4,9 +4,9 @@ import hashlib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from . import layout
 from .common import (
     ROOT,
-    SLOTS,
     digest,
     filehash,
     read,
@@ -42,8 +42,11 @@ def validate_run(rd):
     if any(bool(w.get("simulated", False)) != sim for w in extra):
         raise ValueError("mixed confirmation provenance")
     if not sim:
+        from .fleet import _verify
+        if _verify(m["machines"]) != c["devices"]:
+            raise ValueError("Recorded hardware and study assignment disagree")
         ensure_hardware_completeness(data, c)
-        ensure_hardware_completeness(extra, confirm_config(c), SLOTS[:-1])
+        ensure_hardware_completeness(extra, confirm_config(c), layout.primary_ids(c))
     validate_observations(data, c)
     if any(bool(w.get("simulated", False)) != sim for w in data):
         raise ValueError("mixed simulated and measured data")

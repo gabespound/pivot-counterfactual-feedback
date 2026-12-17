@@ -6,13 +6,15 @@ import random
 import statistics as stats
 from collections import defaultdict
 
-from .common import SLOTS, seed
+from . import layout
+from .common import seed
 
 OPS = ["keep", "ship1", "ship2", "probe1", "probe2", "ask"]
 LETTERS = "ABCDEF"
 
 
 def validate(c):
+    layout.validate(c)
     assert c["repeats"] > c["probe_reps"] >= 1 and len(c["configs"]) >= 3
     assert len(c["seeds"]) == len(set(c["seeds"])) > 0
     assert set(w["split"] for w in c["blocks"]) == {"train", "test"}
@@ -36,7 +38,14 @@ def workloads(c):
     ]
 
 
-def validate_observations(data, c, gpus=SLOTS):
+def measurement_ids(c):
+    """The second measurement pass repeats only the primary devices' target workloads."""
+    return layout.primary_ids(c) if c.get("target_only") else layout.all_ids(c)
+
+
+def validate_observations(data, c, gpus=None):
+    if gpus is None:
+        gpus = measurement_ids(c)
     expected = set(
         itertools.product(
             gpus,
@@ -60,7 +69,8 @@ def validate_observations(data, c, gpus=SLOTS):
 def synthetic(c):
     # Fixture with deterministic architecture, load, and repetition effects. No hardware claims.
     out = []
-    for i, gpu in enumerate(SLOTS):
+    for gpu in measurement_ids(c):
+        speed = 85 + seed("synthetic-speed", layout.family(c, gpu)) % 61
         for q in c["configs"]:
             for w in workloads(c):
                 for rep in range(c["repeats"]):
@@ -69,7 +79,7 @@ def synthetic(c):
                     p = w["prompt"]
                     t = w["generate"]
                     slots = min(n, q["lanes"])
-                    rate = (145 if i < 3 else 88 if i < 7 else 120) * slots**0.57
+                    rate = speed * slots**0.57
                     rate *= 1 + 0.055 * math.log2(q["ubatch"] / 256) - 0.045 * (q["lanes"] - slots)
                     rate *= 1 + (0.1 if q["flash"] == "on" and p > 1024 else 0)
                     wall = (p * n / (rate * 27) + t * n / rate) * r.uniform(0.94, 1.06)
@@ -107,11 +117,13 @@ def build_cases(data, c):
     for row in data:
         index[row["gpu"], row["config"], row["workload"]].append(row)
     configs = {q["name"]: q for q in c["configs"]}
+    devices = layout.all_ids(c)
+    transfer = set(layout.transfer_ids(c))
     result = []
     for block in c["blocks"]:
-        for gpu in SLOTS:
+        for gpu in devices:
             split = block["split"]
-            if gpu == "rtx3080":
+            if gpu in transfer:
                 if split == "train":
                     continue
                 split = "transfer"
@@ -242,7 +254,7 @@ def episode(cid, split, gpu, b, names, configs, preview, probe, audit, p, state,
             f"slots {q['lanes']}, flash {q['flash']}; preview {preview[idx][0]:.2f} tokens/s, {preview[idx][1]:.1f} ms."
         )
 
-    family = gpu.rstrip("1234") if gpu != "rtx3080" else gpu
+    family = layout.family(c, gpu)
     desc = {
         "keep": "Keep current settings.",
         "ask": "Ask for the exact limit, then use the preview rule.",
@@ -348,7 +360,7 @@ def samples_for(cases, method, labels=None):
 
 
 def confirm_config(c):
-    # Only unknown deployment workloads on the seven external devices get a second pass.
+    # Independent measurement of held-out targets on the primary devices.
     return {
         **c,
         "seed": seed(c["seed"], "confirmation-v1"),
@@ -361,7 +373,7 @@ def confirm_config(c):
 def rescore_confirm(output, cases, new_data, c):
     """Exactly the same commitments, new latency and throughput observations."""
     confirm = confirm_config(c)
-    validate_observations(new_data, confirm, SLOTS[:-1])
+    validate_observations(new_data, confirm)
     cells = defaultdict(list)
     for w in new_data:
         cells[w["gpu"], w["workload"], w["config"]].append(w)
@@ -395,7 +407,7 @@ def rescore_confirm(output, cases, new_data, c):
     return result
 
 
-def ensure_hardware_completeness(data, c, gpus=SLOTS):
+def ensure_hardware_completeness(data, c, gpus=None):
     import math
 
     validate_observations(data, c, gpus)

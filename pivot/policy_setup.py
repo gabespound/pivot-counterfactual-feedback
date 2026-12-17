@@ -1,4 +1,4 @@
-"""Desktop-only, repeatable setup of the policy checkpoint and training venv."""
+"""Repeatable setup of the policy checkpoint and training venv."""
 
 from __future__ import annotations
 
@@ -107,15 +107,19 @@ def _versions(venv, env):
     return result["python"], result["versions"]
 
 
-def _ensure_venv(base, env):
+def _ensure_venv(base, env, *, install=True):
     venv = base / "venv"
     if not venv.exists():
+        if not install:
+            raise RuntimeError("Missing managed training environment. Run setup first.")
         log("[policy] Preparing isolated Python environment")
         _create(venv, env)
     py = venv / "bin" / "python"
     if not (venv / "pyvenv.cfg").is_file() or not py.is_file() or venv.is_symlink():
         raise RuntimeError("Invalid .local/venv. Move it aside before running setup again.")
     version, deps = _versions(venv, env)
+    if not install and any(deps.get(k) != v for k, v in PINS.items()):
+        raise RuntimeError("Incompatible managed training environment. Run setup first.")
     pip = [
         py,
         "-I",
@@ -126,33 +130,114 @@ def _ensure_venv(base, env):
         "--require-virtualenv",
         "--no-input",
     ]
-    install = pip + ["install", "--timeout", "120", "--retries", "4"]
+    pip_install = pip + ["install", "--timeout", "120", "--retries", "4"]
     if deps.get("torch") != PINS["torch"]:
         log("[policy] Installing the CUDA 12.8 PyTorch wheel and its runtime dependencies")
         _cmd(
-            install
+            pip_install
             + ["--index-url", "https://download.pytorch.org/whl/cu128", "torch==" + PINS["torch"]],
             env,
         )
     remaining = [f"{k}=={v}" for k, v in PINS.items() if k != "torch"]
     if any(deps.get(k) != v for k, v in PINS.items() if k != "torch"):
         log("[policy] Installing pinned training packages")
-        _cmd(install + ["--index-url", "https://pypi.org/simple"] + remaining, env)
+        _cmd(pip_install + ["--index-url", "https://pypi.org/simple"] + remaining, env)
     version, deps = _versions(venv, env)
     if any(deps.get(k) != v for k, v in PINS.items()):
         raise RuntimeError("Training venv has incorrect package versions. See docs/POLICY.md")
     _cmd(pip + ["check"], env)
-    _cmd(
-        [
-            py,
-            "-I",
-            "-c",
-            "import torch, peft; from transformers import Qwen2ForCausalLM; "
-            "assert torch.version.cuda == '12.8'",
-        ],
-        env,
-    )
     return version, deps
+
+
+def _runtime_probe():
+    """Run inside the selected interpreter with the same device mask as a fit."""
+    import importlib.metadata as md
+    import platform
+
+    if sys.version_info < (3, 10):
+        raise RuntimeError("Policy training requires Python 3.10+")
+    from .adapter import _check_gpu, _gpu_dtype
+    import torch
+
+    _check_gpu(torch)
+    dtype = _gpu_dtype(torch)
+    # Test the selected runtime and dtype before downloading any model.
+    x = torch.ones((8, 8), dtype=dtype, device="cuda:0")
+    if (x @ x)[0, 0].item() != 8:
+        raise RuntimeError("Invalid GPU matrix product during policy setup")
+    import peft
+    import transformers
+    from transformers import Qwen2ForCausalLM
+
+    versions = {k: md.version(k) for k in PINS}
+    versions.update(torch=str(torch.__version__), transformers=transformers.__version__,
+                    peft=peft.__version__)
+    print(json.dumps(dict(
+        python=platform.python_version(),
+        versions=versions,
+        backend=os.environ["PIVOT_TRAIN_BACKEND"],
+        runtime=str(getattr(torch.version, "hip", None) or torch.version.cuda),
+        device=torch.cuda.get_device_name(0),
+        dtype=str(dtype),
+    )))
+
+
+def _runtime(base, install, previous=None, *, gpu=None):
+    """Use an explicit, untouched interpreter or the managed CUDA environment."""
+    from . import hardware
+
+    if gpu is None:
+        gpu = hardware.trainer()
+    selected = os.getenv("PIVOT_POLICY_PYTHON")
+    if selected is not None:
+        path = shutil.which(os.path.expanduser(selected))
+        if not path:
+            raise RuntimeError("PIVOT_POLICY_PYTHON must point to an executable Python interpreter")
+        # Resolving an interpreter symlink may bypass its virtual environment.
+        py = Path(path).absolute()
+    else:
+        if gpu["training_backend"] != "cuda":
+            raise RuntimeError("Set PIVOT_POLICY_PYTHON to a compatible ROCm PyTorch environment")
+        with tempfile.TemporaryDirectory(prefix="pip-", dir=base) as tmp:
+            env = _setup_env(tmp)
+            cache = base
+            if (previous is not None and not (base / "venv").exists()
+                    and (previous / "venv" / "pyvenv.cfg").is_file()):
+                try:
+                    _ensure_venv(previous, env, install=False)
+                except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
+                    log("[policy] Previous environment incompatible. Checking local installation.")
+                else:
+                    cache = previous
+            if cache == base:
+                _ensure_venv(base, env, install=install)
+        py = cache / "venv" / "bin" / "python"
+
+    return str(py), _probe_device(py, gpu)
+
+
+def _probe_device(py, gpu):
+    from . import hardware
+
+    env = hardware.gpu_env(gpu, training=True, python=str(py))
+    for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONOPTIMIZE"):
+        env.pop(key, None)
+    env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1")
+    command = ("import sys; sys.path.insert(0, sys.argv[1]); "
+               "from pivot.policy_setup import _runtime_probe; _runtime_probe()")
+    try:
+        raw = _cmd([py, "-B", "-I", "-c", command, ROOT], env, capture=True)
+        identity = json.loads(raw.strip().splitlines()[-1])
+    except (subprocess.CalledProcessError, IndexError, ValueError) as exc:
+        raise RuntimeError(
+            "Policy runtime check failed. Check the selected GPU, PyTorch build and "
+            "model packages. Set PIVOT_POLICY_PYTHON to the intended environment's interpreter. "
+            "If your driver cannot execute BF16 operations, try PIVOT_TRAIN_DTYPE=fp32."
+        ) from exc
+    if identity["backend"] != gpu["training_backend"]:
+        raise RuntimeError("Runtime check selected a different GPU backend")
+    log("[policy]", identity["backend"], identity["device"], identity["dtype"])
+    return identity
 
 
 def _verify(path, size, sha):
@@ -205,7 +290,7 @@ def _download(name, part, size):
     )
 
 
-def _checkpoint(base):
+def _checkpoint(base, *, install=True):
     target = base / "qwen-policy"
     target.mkdir(exist_ok=True)
     src = os.environ.get("PIVOT_POLICY_DIR")
@@ -220,6 +305,8 @@ def _checkpoint(base):
         if dst.exists():
             _verify(dst, size, sha)
             continue
+        if not install:
+            raise RuntimeError(f"Missing {dst}. Run setup first.")
         part = target / (name + ".part")
         if source is not None:
             shutil.copyfile(source / name, part)
@@ -230,22 +317,21 @@ def _checkpoint(base):
     return target
 
 
-def prepare():
-    """Populate the desktop .local tree and return the verified local manifest."""
+def prepare(install=True):
+    """Verify the selected policy runtime and model, installing only during setup."""
     base = ROOT / ".local"
     base.mkdir(exist_ok=True)
     with lock(base / "policy-setup.lock"):
-        with tempfile.TemporaryDirectory(prefix="pip-", dir=base) as tmp:
-            python, versions = _ensure_venv(base, _setup_env(tmp))
-        model = _checkpoint(base)
+        executable, runtime = _runtime(base, install)
+        model = _checkpoint(base, install=install)
         info = dict(
             model=str(model),
+            executable=executable,
             model_sha256=FILES["model.safetensors"][1],
             revision=REVISION,
             repo=REPO,
-            python=python,
-            versions=versions,
             hashes={name: pair[1] for name, pair in FILES.items()},
+            **runtime,
         )
         save(base / "policy.json", info)
         log("[policy] Local training environment and configuration verified")

@@ -41,25 +41,65 @@ class TestAdapter(unittest.TestCase):
                 a._validate([], [], bad)
 
     def test_visibility_guard(self):
-        for bad in ("", "0", "all", "GPU-123", VALID + "," + VALID):
-            with patch.dict(os.environ, CUDA_VISIBLE_DEVICES=bad), self.assertRaises(RuntimeError):
-                a.fit_and_score("ignored", [], ["q"], 1, "ignored", {})
+        cases = {
+            "cuda": ("CUDA_VISIBLE_DEVICES", ["", "0", "all", "GPU-123", VALID + "," + VALID]),
+            "rocm": ("ROCR_VISIBLE_DEVICES", ["", "-1", "all", "0,1", "GPU-xx"]),
+        }
+        for backend, (selector, bad_values) in cases.items():
+            for bad in bad_values:
+                with self.subTest(backend=backend, selector=bad), patch.dict(
+                    os.environ, {"PIVOT_TRAIN_BACKEND": backend, selector: bad}, clear=True
+                ), self.assertRaises(RuntimeError):
+                    a.fit_and_score("ignored", [], ["q"], 1, "ignored", {})
 
-    @patch.dict(os.environ, CUDA_VISIBLE_DEVICES=VALID)
-    def test_strict_cuda_guard(self):
-        cuda = Mock()
-        cuda.device_count.return_value = 1
-        cuda.get_device_capability.return_value = (8, 6)
-        torch = SimpleNamespace(version=SimpleNamespace(cuda="12.8"), cuda=cuda)
-        for bad in ("NVIDIA A100-SXM4-80GB", "NVIDIA GeForce RTX 3080 Ti", "AMD RX 9070 XT"):
-            cuda.get_device_name.return_value = bad
-            with self.assertRaises(RuntimeError):
+    def test_validate_one_gpu_for_each_torch_backend(self):
+        for backend in ("cuda", "rocm"):
+            cuda = Mock()
+            cuda.is_available.return_value = True
+            cuda.device_count.return_value = 1
+            cuda.get_device_name.return_value = "Any accelerator"
+            version = SimpleNamespace(
+                cuda="12" if backend == "cuda" else None, hip="6" if backend == "rocm" else None
+            )
+            torch = SimpleNamespace(version=version, cuda=cuda)
+            mask = {"CUDA_VISIBLE_DEVICES": VALID} if backend == "cuda" else {"ROCR_VISIBLE_DEVICES": "2"}
+            with patch.dict(os.environ, mask | {"PIVOT_TRAIN_BACKEND": backend}, clear=True), patch(
+                "pivot.hardware.check_training_device"
+            ) as identity:
                 a._check_gpu(torch)
-        cuda.get_device_name.return_value = "NVIDIA GeForce RTX 3080"
-        a._check_gpu(torch)
-        cuda.device_count.return_value = 2
-        with self.assertRaises(RuntimeError):
-            a._check_gpu(torch)
+                identity.assert_called_once_with(torch)
+                cuda.get_device_capability.assert_not_called()
+                for count in (0, 2):
+                    cuda.device_count.return_value = count
+                    with self.assertRaisesRegex(RuntimeError, "exactly one"):
+                        a._check_gpu(torch)
+                cuda.device_count.return_value = 1
+                cuda.is_available.return_value = False
+                with self.assertRaises(RuntimeError):
+                    a._check_gpu(torch)
+                cuda.is_available.return_value = True
+                torch.version = SimpleNamespace(cuda=None, hip=None)
+                with self.assertRaisesRegex(RuntimeError, "PyTorch build"):
+                    a._check_gpu(torch)
+
+    def test_dtype_follows_capability_or_explicit_selection(self):
+        torch = SimpleNamespace(cuda=Mock(), bfloat16="bf16", float32="fp32")
+        probe = torch.cuda.is_bf16_supported
+        with patch.dict(os.environ, PIVOT_TRAIN_DTYPE="auto"):
+            probe.return_value = False
+            self.assertEqual(a._gpu_dtype(torch), "fp32")
+            probe.assert_called_once_with(including_emulation=False)
+            os.environ["PIVOT_TRAIN_DTYPE"] = "bf16"
+            with self.assertRaises(RuntimeError):
+                a._gpu_dtype(torch)
+            probe.return_value = True
+            self.assertEqual(a._gpu_dtype(torch), "bf16")
+            os.environ["PIVOT_TRAIN_DTYPE"] = "fp32"
+            self.assertEqual(a._gpu_dtype(torch), "fp32")
+            os.environ["PIVOT_TRAIN_DTYPE"] = "bad-format"
+            with self.assertRaises(ValueError):
+                a._gpu_dtype(torch)
+
 
     def test_no_truncation_no_split_tokens(self):
         tok = Mock()
@@ -79,6 +119,8 @@ class TestTinyTraining(unittest.TestCase):
         guard = patch.dict(
             os.environ,
             CUDA_VISIBLE_DEVICES="",
+            ROCR_VISIBLE_DEVICES="",
+            HIP_VISIBLE_DEVICES="",
             HF_HUB_OFFLINE="1",
             TRANSFORMERS_OFFLINE="1",
             TOKENIZERS_PARALLELISM="false",

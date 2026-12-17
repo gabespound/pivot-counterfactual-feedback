@@ -1,6 +1,6 @@
 # PIVOT2 formal supplement
 
-The principal comparison uses 1.5B models trained on A and evaluated on the seven AMD devices under the capacity regime on menu B at default prices. Negative regret differences favor expected-utility labels. The question here is how much of the observed difference survives reassignment of first actions within groups of four cases.
+The principal comparison uses 1.5B models trained on A and evaluated on the primary test devices under the capacity regime on menu B at default prices. Negative regret differences favor expected-utility labels. The question here is how much of the observed difference survives reassignment of first actions within groups of four cases.
 
 ## Run the checks
 
@@ -30,7 +30,7 @@ The four theorems in `Assignment.lean` use arbitrary integers in a common unit. 
 
 ## Finite arithmetic
 
-The 1,260 matched cells comprise 5 seeds × 36 workload blocks × 7 cards. Each cell has four cases. Every saved primary expected utility is an integer multiple of 2⁻⁵⁶. Multiply each cell mean by 16 × 2⁵⁶ before summing. The common denominator D equals 1,452,681,095,804,627,189,760. Multiply each numerator by 100/D for utility points.
+The published sample contains 1,260 matched cells across five seeds and 36 workload blocks. Device membership is read from the recorded test cases. This exact certificate applies to the published sample only. Each cell has four cases. Every saved primary expected utility is an integer multiple of 2⁻⁵⁶. Multiply each cell mean by 16 × 2⁵⁶ before summing. The common denominator D equals 1,452,681,095,804,627,189,760. Multiply each numerator by 100/D for utility points.
 
 | Quantity | Exact numerator | Points |
 |---|---:|---:|

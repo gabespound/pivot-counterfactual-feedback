@@ -106,6 +106,11 @@ def train_one(rd, method, training_seed):
             str(arm / "adapter"),
             opts,
         )
+    metrics = res["metrics"]
+    if any(metrics["versions"][k] != policy["versions"][k] for k in ("torch", "transformers", "peft")):
+        raise RuntimeError("Policy libraries changed since preflight")
+    if any(metrics[k] != policy[k] for k in ("device", "dtype")):
+        raise RuntimeError("Policy device or precision changed since preflight")
     if len(res["scores"]) != len(ev):
         raise RuntimeError("missing logits")
     predictions = [
@@ -121,7 +126,7 @@ def train_one(rd, method, training_seed):
 
 
 def train_arms(rd, c, methods):
-    from .hardware import discover, gpu_env
+    from .hardware import gpu_env, trainer
 
     for method in methods:
         for k in c["seeds"][:1] if method == "base" else c["seeds"]:
@@ -133,9 +138,10 @@ def train_arms(rd, c, methods):
                 ] != filehash(dest / "metrics.json"):
                     raise ValueError(f"checkpoint digest mismatch: {dest}")
                 continue
-            log(f"RTX 3080 • fitting/scoring {method} seed {k}")
-            env = gpu_env(discover("desktop")[0])
-            for key in ["PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "CONDA_PREFIX"]:
+            path = read(ROOT / ".local/policy.json")["executable"]
+            log(f"Fitting/scoring {method} seed {k}")
+            env = gpu_env(trainer(), training=True, python=path)
+            for key in ["PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONOPTIMIZE"]:
                 env.pop(key, None)
             env.update(
                 PYTHONNOUSERSITE="1",
@@ -144,7 +150,6 @@ def train_arms(rd, c, methods):
                 HF_HUB_OFFLINE="1",
                 MKL_NUM_THREADS="2",
             )
-            path = ROOT / ".local/venv/bin/python"
             subprocess.run(
                 [str(path), "-m", "pivot.experiment", str(rd), method, str(k)], env=env, check=True
             )
@@ -241,7 +246,7 @@ def report(out, rd, c, sim, diag):
     run_id = rd.name
     if rd.name == "confirmation":
         run_id = rd.parent.name
-        name += " • independent AMD remeasurement"
+        name += " • independent remeasurement"
     write_report(
         out,
         str(rd),

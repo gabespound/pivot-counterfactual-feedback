@@ -20,12 +20,15 @@ def run(archive):
                 yield json.loads(l)
     sets=('counterfactual','terminal')
     cases=[r for r in rows('cases.jsonl') if r['price']=='center' and r['regime']=='capacity' and r['menu']=='unseen' and r['split']=='test']
-    assert len(cases)==1008
+    devices=list(dict.fromkeys(r['gpu'] for r in cases))
     blocks=sorted({r['block'] for r in cases})
     b={key:[r for r in cases if r['block']==key] for key in blocks}
     ops=['keep','ship1','ship2','probe1','probe2','ask']
     risk=[[mean(1-r['expected'][a] for r in bb) for a in ops] for bb in b.values()]
     ar=load("config.json")
+    per_block = len(devices) * len(ar["priors"])
+    assert devices and all(len(v) == per_block for v in b.values())
+    predictions_per_block = per_block * len(ar["seeds"])
     def choose(r,s):
         x=s[r['case_id']]
         return min((r["mapping"][a] for a,y in zip("ABCDEF",x) if y==max(x)),key=lambda a:seed("tie",r["unit"],a))
@@ -42,8 +45,8 @@ def run(archive):
                 n[key][a]+=1
                 obs[key].append(1-r["expected"][a])
                 guarded[key].append(1-r['expected']['keep' if a.startswith('ship') else a])
-        assert all(sum(n[q].values())==140 for q in blocks)
-        data[arm]=[([n[q][a]/140 for a in ops],mean(obs[q]),mean(guarded[q])) for q in blocks]
+        assert all(sum(n[q].values())==predictions_per_block for q in blocks)
+        data[arm]=[([n[q][a]/predictions_per_block for a in ops],mean(obs[q]),mean(guarded[q])) for q in blocks]
     def metrics(draw):
         losses=[mean(risk[j][a] for j in draw) for a in range(6)]
         vals={}
@@ -66,9 +69,15 @@ def run(archive):
             for arm in (*sets,'win','composition'):
                 cnt[arm][r['action_a'] if r[arm]==r['a'] else r['action_b']]+=1
     assert cnt['composition']==cnt['counterfactual']
-    example=next(r for r in cases if r["unit"]=="w03-xtx3-2")
+    # Match the published illustration by workload and displayed measurement.
+    example, = [r for r in cases if r["block"]=="w03" and r["p"]==.2
+                and r["features"]["preview"][0]==[191.69,808.02]]
+    illustration={k:example[k] for k in ("worlds","expected")}
+    device_no=devices.index(example["gpu"])+1
+    illustration["case_id"]=example["case_id"].replace(example["gpu"], f"device{device_no}")
+    illustration["prompt"]=example["prompt"].replace(f"GPU {example['family']}.", f"GPU device{device_no}.")
     return dict(regret=values,EU_minus_terminal=diff,block_95=ranges,capacity_training_winner_counts=cnt,
-        illustration={k:example[k] for k in ['case_id','prompt','worlds','expected']})
+        illustration=illustration)
 
 if __name__=='__main__':
     if not __debug__:raise SystemExit("Run without -O")

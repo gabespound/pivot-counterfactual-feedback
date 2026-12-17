@@ -25,7 +25,7 @@ if [[ "${2:-}" == --full ]]; then
   (cd "$work/evidence"
    bash run.sh verify "$input"
    bash run.sh replay study2
-   python3 -B tools/audit_original.py earlier/PIVOT-study-results.zip earlier/PIVOT-pilot-results.zip > "$work/prior.json")
+   python3 -I -B "$root/study/tools/audit_original.py" earlier/PIVOT-study-results.zip earlier/PIVOT-pilot-results.zip > "$work/prior.json")
 fi
 python3 -I -B - "$work" <<'PY'
 from pathlib import Path

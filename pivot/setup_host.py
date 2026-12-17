@@ -1,4 +1,4 @@
-"""Prepare a pinned local llama-server and GGUF without probing GPUs or using sudo.
+"""Prepare a benchmark GGUF and one llama-server per selected accelerator backend.
 
 Run from the project root. Hardware verification takes place in the runner.
 """
@@ -21,6 +21,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from . import hardware
 
 LLAMA_REPO = "https://github.com/ggml-org/llama.cpp.git"
 LLAMA_TAG = "v1.1.0"
@@ -112,7 +114,7 @@ def get_model(path: Path) -> str:
             part.unlink()
             raise RuntimeError(
                 "GGUF SHA-256 mismatch. Discarded partial file. "
-                "Check connectivity and the pinned file in docs/INSTALL.md."
+                "Check connectivity or supply a compatible GGUF with --model."
             )
         part.replace(path)
         return MODEL_SHA
@@ -130,11 +132,11 @@ def _require(names: list[str], env: dict[str, str]) -> None:
         raise RuntimeError(
             "Missing build commands: "
             + ", ".join(missing)
-            + ". See docs/INSTALL.md or pass --server /path/to/llama-server."
+            + ". See README.md or pass --server /path/to/llama-server."
         )
 
 
-def _flags(role: str) -> list[str]:
+def _flags(backend: str) -> list[str]:
     flags = [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_SHARED_LIBS=OFF",
@@ -151,18 +153,31 @@ def _flags(role: str) -> list[str]:
         "-DGGML_RPC=OFF",
         "-DGGML_CCACHE=OFF",
     ]
-    if role == "cluster":
+    if backend == "vulkan":
         flags.extend(("-DGGML_VULKAN=ON", "-DGGML_CUDA=OFF"))
-    elif role == "desktop":
-        flags.extend(("-DGGML_VULKAN=OFF", "-DGGML_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=86"))
+    elif backend == "cuda":
+        # Build subprocesses cannot see live cards. Let llama.cpp use portable
+        # targets unless the user explicitly supplies CUDA architectures.
+        flags.extend(("-DGGML_VULKAN=OFF", "-DGGML_CUDA=ON", "-DGGML_NATIVE=OFF"))
+        arches = os.environ.get("PIVOT_CUDA_ARCHITECTURES")
+        if arches:
+            if arches not in {"all", "all-major"} and not all(
+                re.fullmatch(r"[0-9]+[af]?(?:-real|-virtual)?", item)
+                for item in arches.split(";")
+            ):
+                raise ValueError("PIVOT_CUDA_ARCHITECTURES must be a CMake architecture list")
+            flags.append("-DCMAKE_CUDA_ARCHITECTURES=" + arches)
     else:
-        raise ValueError(role)
+        raise ValueError(backend)
     return flags
 
 
-def _build(base: Path, role: str, jobs: int) -> tuple[Path, dict]:
+def _build(base: Path, backend: str, jobs: int) -> tuple[Path, dict]:
     src = base / ("llama-" + LLAMA_TAG)
-    out = base / ("build-" + LLAMA_TAG + "-" + role)
+    flags = _flags(backend)
+    # Distinct caches prevent a previous architecture selection from leaking into a build.
+    key = hashlib.sha256(json.dumps(flags).encode()).hexdigest()[:12]
+    out = base / f"build-{LLAMA_TAG}-{backend}-{key}"
     env = dict(
         os.environ,
         CUDA_VISIBLE_DEVICES="",
@@ -171,14 +186,14 @@ def _build(base: Path, role: str, jobs: int) -> tuple[Path, dict]:
         GIT_TERMINAL_PROMPT="0",
         CMAKE_BUILD_PARALLEL_LEVEL=str(jobs),
     )
-    if role == "desktop" and not shutil.which("nvcc", path=env["PATH"]):
+    if backend == "cuda" and not shutil.which("nvcc", path=env["PATH"]):
         for root in ("/opt/cuda", "/usr/local/cuda"):
             if (Path(root) / "bin/nvcc").is_file():
                 env["PATH"] = root + "/bin:" + env["PATH"]
                 break
-    _require(["git", "cmake", "c++", "make"] + (["nvcc"] if role == "desktop" else []), env)
+    _require(["git", "cmake", "c++", "make"] + (["nvcc"] if backend == "cuda" else []), env)
     versions = {c: _version([c, "--version"], env).splitlines()[0] for c in ("git", "cmake", "c++")}
-    if role == "desktop":
+    if backend == "cuda":
         versions["nvcc"] = _version(["nvcc", "--version"], env).splitlines()[-1]
     if not src.exists():
         _log(f"Cloning llama.cpp {LLAMA_TAG}")
@@ -210,14 +225,13 @@ def _build(base: Path, role: str, jobs: int) -> tuple[Path, dict]:
             f"Checkout at {src} does not match the clean pin. "
             "Move the checkout aside before restarting setup."
         )
-    if role == "cluster":
+    if backend == "vulkan":
         vk_cmake = (src / "ggml/src/ggml-vulkan/CMakeLists.txt").read_text()
         if "glslc" in vk_cmake.lower() and "ggml_vk_add_shaderc(" not in vk_cmake:
             _require(["glslc"], env)
         if shutil.which("glslc", path=env["PATH"]):
             versions["glslc"] = _version(["glslc", "--version"], env).splitlines()[0]
-    flags = _flags(role)
-    _log(f"Building {role} llama-server with {jobs} jobs")
+    _log(f"Building {backend} llama-server with {jobs} jobs")
     subprocess.run(
         ["cmake", "-S", str(src), "-B", str(out), "-G", "Unix Makefiles", *flags],
         env=env,
@@ -245,19 +259,77 @@ def _file(s: str | Path, executable: bool = False) -> Path:
     return p
 
 
+def _server(base, backend, override, old, skip_build, jobs):
+    """Use existing executables only when requested or previously verified here."""
+    extra = {"llama_commit": None, "llama_tag": None, "build_flags": [], "tool_versions": {}}
+    if override:
+        binary = _file(override, True)
+    elif old and (
+        old["llama_commit"] is None
+        or (old["llama_commit"] == LLAMA_COMMIT and old["build_flags"] == _flags(backend))
+    ):
+        binary = _file(old["server"], True)
+        if sha256(binary) != old["server_sha256"]:
+            raise RuntimeError(
+                f"Cached {backend} server digest changed. Explicitly provide the replacement "
+                f"with --server-{backend} or use a fresh project directory."
+            )
+        return old
+    elif skip_build:
+        candidate = shutil.which("llama-server")
+        if not candidate:
+            raise RuntimeError("No llama-server in PATH. Specify --server or omit --skip-build.")
+        binary = _file(candidate, True)
+    else:
+        binary, extra = _build(base, backend, jobs)
+        binary = _file(binary, True)
+    return {"server": str(binary), "server_sha256": sha256(binary), **extra}
+
+
+def verify_study_artifacts(host, role):
+    """Check provenance in either a private host cache or a path-free run manifest."""
+    if host.get("role") != role:
+        raise RuntimeError("Benchmark host role mismatch")
+    if not host.get("servers"):
+        raise RuntimeError("Missing server metadata. Run setup in a fresh project directory.")
+    if not re.fullmatch("[0-9a-f]{64}", host.get("model_sha256", "")):
+        raise RuntimeError("Missing or invalid benchmark GGUF digest")
+    if (host.get("model_repo"), host.get("model_revision")) != (
+        (MODEL_REPO, MODEL_REV) if host["model_sha256"] == MODEL_SHA else (None, None)
+    ):
+        raise RuntimeError("Benchmark GGUF provenance mismatch")
+    for backend, record in host["servers"].items():
+        if backend not in ("cuda", "vulkan"):
+            raise RuntimeError("Unsupported benchmark backend")
+        if not re.fullmatch("[0-9a-f]{64}", record.get("server_sha256", "")):
+            raise RuntimeError("Missing or invalid server digest")
+        if record.get("llama_commit") is not None and (
+            record["llama_commit"] != LLAMA_COMMIT or record.get("llama_tag") != LLAMA_TAG
+        ):
+            raise RuntimeError("Server build revision mismatch. Rerun setup.")
+
+
 def prepare(
-    role: str,
+    role: str = "local",
     server: str | None = None,
     model: str | None = None,
     skip_build: bool = False,
     jobs: int = 4,
+    *,
+    server_cuda: str | None = None,
+    server_vulkan: str | None = None,
 ) -> dict:
-    """Install or verify this host's artifacts. Explicit paths supersede cached overrides."""
-    if role not in {"cluster", "desktop"} or jobs < 1:
-        raise ValueError("Specify cluster or desktop and a positive --jobs count")
+    """Build only selected backends. CLI overrides take priority over environment defaults."""
+    if role not in {"local", "remote"} or jobs < 1:
+        raise ValueError("Specify local or remote and a positive --jobs count")
+    selected = sorted({gpu["backend"] for gpu in hardware.discover()})
+    if not selected or not set(selected) <= {"cuda", "vulkan"}:
+        raise RuntimeError("Select one or more supported GPUs before setup")
+    overrides = {"cuda": server_cuda, "vulkan": server_vulkan}
+    model = model or os.environ.get("PIVOT_MODEL")
     base = Path(".local").resolve()
     base.mkdir(exist_ok=True)
-    dest = base / "host.json"
+    dest = base / "host-v2.json"
     with (base / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         old = json.loads(dest.read_text()) if dest.exists() else {}
@@ -266,25 +338,17 @@ def prepare(
                 "A different host role already uses this directory. "
                 "Use separate project trees per host."
             )
-        extra = {"llama_commit": None, "llama_tag": None, "build_flags": [], "tool_versions": {}}
-        if server:
-            binary = _file(server, True)
-        elif old and (old["llama_commit"] is None or old["llama_commit"] == LLAMA_COMMIT):
-            binary = _file(old["server"], True)
-            if sha256(binary) != old["server_sha256"]:
-                raise RuntimeError(
-                    "Cached server digest changed. Pass --server explicitly "
-                    "to accept a replacement, or rebuild in a fresh directory."
-                )
-            extra.update({key: old[key] for key in extra})
-        elif skip_build:
-            candidate = shutil.which("llama-server")
-            if not candidate:
-                raise RuntimeError("No llama-server in PATH. Specify --server or omit --skip-build.")
-            binary = _file(candidate, True)
-        else:
-            binary, extra = _build(base, role, jobs)
-            binary = _file(binary, True)
+        servers = {}
+        for backend in selected:
+            override = (
+                overrides[backend]
+                or server
+                or os.environ.get("PIVOT_SERVER_" + backend.upper())
+                or os.environ.get("PIVOT_SERVER")
+            )
+            servers[backend] = _server(
+                base, backend, override, old.get("servers", {}).get(backend), skip_build, jobs
+            )
 
         default_model = base / "models" / MODEL_FILE
         if model or (old and Path(old["model"]) != default_model):
@@ -302,17 +366,15 @@ def prepare(
             digest = get_model(weights)
         data = {
             "role": role,
-            "backend": "Vulkan" if role == "cluster" else "CUDA",
-            "server": str(binary),
-            "server_sha256": sha256(binary),
+            "servers": servers,
             "model": str(weights),
             "model_sha256": digest,
             "model_revision": MODEL_REV if digest == MODEL_SHA else None,
             "model_repo": MODEL_REPO if digest == MODEL_SHA else None,
             "python": platform.python_version(),
             "kernel": platform.release(),
-            **extra,
         }
+        verify_study_artifacts(data, role)
         with tempfile.NamedTemporaryFile(dir=base, mode="w", delete=False) as f:
             json.dump(data, f, indent=2, sort_keys=True)
             f.write("\n")
@@ -324,8 +386,10 @@ def prepare(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", choices=["cluster", "desktop"], required=True)
-    parser.add_argument("--server", help="Use this local llama-server instead of compiling")
+    parser.add_argument("--role", choices=["local", "remote"], default="local")
+    parser.add_argument("--server", help="Use an existing llama-server for all selected backends")
+    parser.add_argument("--server-cuda", help="Use this executable for CUDA")
+    parser.add_argument("--server-vulkan", help="Use this executable for Vulkan")
     parser.add_argument("--model", help="Use this local GGUF instead of downloading")
     parser.add_argument(
         "--skip-build", action="store_true", help="Require a previously prepared or PATH llama-server"
@@ -334,8 +398,8 @@ def main() -> None:
     try:
         result = prepare(**vars(parser.parse_args()))
     except (OSError, RuntimeError, subprocess.SubprocessError, KeyError, ValueError) as exc:
-        raise SystemExit(f"Host setup failed: {exc}\nSee docs/INSTALL.md and rerun.") from exc
-    _log(f"Ready: {result['role']} / {result['backend']}, model SHA-256 {result['model_sha256']}")
+        raise SystemExit(f"Host setup failed: {exc}\nSee README.md and rerun.") from exc
+    _log(f"Ready: {', '.join(result['servers'])}, model SHA-256 {result['model_sha256']}")
     print(json.dumps(result, sort_keys=True))
 
 

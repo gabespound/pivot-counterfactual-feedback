@@ -4,17 +4,15 @@
 from __future__ import annotations
 
 import argparse
-import concurrent.futures as cf
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-from pivot import bundle
+from pivot import bundle, fleet, layout, hardware, policy_setup
 from pivot.common import (
     ROOT,
-    SLOTS,
     canon,
     digest,
     filehash,
@@ -42,76 +40,14 @@ from pivot.experiment import (
     train_arms,
     training_log,
 )
-from pivot.transport import Remote
 
 
-def check_hardware(remote, prepare):
-    from pivot import hardware, node, policy_setup, setup_host
-
-    local = hardware.discover("desktop")
-    log("RTX 3080 detected. Checking SSH and seven AMD PCI devices.")
-    log("Private remote project directory: ~/" + remote.dir)
-    remote.deploy()
-    remote.run("python3 -c \"from pivot.hardware import discover; discover('cluster')\"")
-    if prepare:
-        with cf.ThreadPoolExecutor(3) as pool:
-            a = pool.submit(remote.setup)
-            b = pool.submit(
-                setup_host.prepare,
-                "desktop",
-                server=os.getenv("PIVOT_DESKTOP_SERVER"),
-                model=os.getenv("PIVOT_DESKTOP_MODEL"),
-                jobs=int(os.environ.get("PIVOT_JOBS", "4")),
-            )
-            d = pool.submit(policy_setup.prepare)
-            for task in cf.as_completed([a, b, d]):
-                task.result()
-    with cf.ThreadPoolExecutor(2) as pool:
-        cluster = pool.submit(remote.doctor)
-        desktop = node.inventory("desktop")[0]
-        amd = cluster.result()
-    if desktop["model_sha256"] != amd["model_sha256"]:
-        raise RuntimeError("Desktop and cluster GGUF files differ")
-    if desktop["source"] != amd["source"]:
-        raise RuntimeError("Desktop and cluster source files differ")
-    if sorted(g["id"] for g in amd["gpus"] + desktop["gpus"]) != sorted(SLOTS):
-        raise RuntimeError("GPU inventory mismatch")
-    py = ROOT / ".local/venv/bin/python"
-    pol = read(".local/policy.json")
-    env = hardware.gpu_env(local[0])
-    subprocess.run(
-        [
-            str(py),
-            "-c",
-            "from pivot.adapter import _check_gpu; import torch; _check_gpu(torch); print(torch.cuda.get_device_name(0))",
-        ],
-        env=env,
-        check=True,
-    )
-    manifest = dict(desktop=desktop, cluster=amd, policy={k: v for k, v in pol.items() if k != "model"})
-    for g in amd["gpus"] + desktop["gpus"]:
-        log(g["id"], g["bdf"], g["name"], g["vram_mib"], "MiB", g.get("driver"))
-    return manifest
-
-
-def overlap(remote, worker, local):
-    with cf.ThreadPoolExecutor(1) as pool:
-        future = pool.submit(worker)
-        try:
-            value = local()
-            return value, future.result()
-        except BaseException:
-            remote.cancel.set()
-            raise
-
-
-def run(profile, tag, remote=None, machines=None):
-    from pivot import node
-
+def run(profile, tag, remote=None, machines=None, policy=None, devices=None):
     sim = profile == "demo"
     rd = ROOT / "runs" / (profile + tag)
     rd.mkdir(exist_ok=True, parents=True)
     c = read("configs/" + ("pilot" if sim else profile) + ".json")
+    c["devices"] = (devices or layout.synthetic_devices()) if sim else layout.from_machines(machines)
     validate(c)
     manifest = dict(
         simulated=sim,
@@ -121,6 +57,7 @@ def run(profile, tag, remote=None, machines=None):
         launcher=filehash(ROOT / "run.py"),
         plan=filehash("docs/PROTOCOL.md"),
         machines=machines or {},
+        policy=policy or {},
         primary=PRIMARY,
         fixture="frequency only, no model" if sim else None,
     )
@@ -131,14 +68,7 @@ def run(profile, tag, remote=None, machines=None):
         if sim:
             data = synthetic(c)
         else:
-            log("Starting matched measurements on all eight devices.")
-            desktop, amd = overlap(
-                remote,
-                lambda: remote.job(rd, "measure", machines["cluster"]),
-                lambda: node.phase("desktop", rd.name, "measure"),
-            )
-            data = desktop + amd
-            ensure_hardware_completeness(data, c)
+            data = fleet.measure(remote, machines, rd)
         write_rows(
             rd / "waves.jsonl",
             sorted(data, key=lambda x: (x["gpu"], x["config"], x["workload"], x["rep"])),
@@ -159,25 +89,17 @@ def run(profile, tag, remote=None, machines=None):
         raise RuntimeError("No usable paired feedback. Check the measurement design.")
     methods = PRIMARY.copy()
     if sim:
-        write_rows(
-            rd / "confirm.jsonl", [x for x in synthetic(confirm_config(c)) if x["gpu"] != "rtx3080"]
-        )
-    if not sim:
+        write_rows(rd / "confirm.jsonl", synthetic(confirm_config(c)))
+    else:
+        # Run phases sequentially. In a single-device run they share the same accelerator.
         methods = ["base", *PRIMARY, "bandit"]
-        log("Training on the 3080 while the seven AMD cards generate blind judgments.")
-
-        def cluster_followup():
-            if not (rd / "votes.jsonl").exists():
-                result = remote.job(rd, "votes", machines["cluster"])
-                check_votes(result, cases)
-                write_rows(rd / "votes.jsonl", sorted(result, key=lambda x: x["case_id"]))
-            if not (rd / "confirm.jsonl").exists():
-                log("Remeasuring test targets independently on all seven AMD cards.")
-                new = remote.job(rd, "confirm", machines["cluster"])
-                ensure_hardware_completeness(new, confirm_config(c), SLOTS[:-1])
-                write_rows(rd / "confirm.jsonl", new)
-
-        overlap(remote, cluster_followup, lambda: train_arms(rd, c, methods))
+        if not (rd / "votes.jsonl").exists():
+            votes = fleet.measure(remote, machines, rd, "votes")
+            check_votes(votes, cases)
+            write_rows(rd / "votes.jsonl", votes)
+        if not (rd / "confirm.jsonl").exists():
+            write_rows(rd / "confirm.jsonl", fleet.measure(remote, machines, rd, "confirm"))
+        train_arms(rd, c, methods)
         index = check_votes(rows(rd / "votes.jsonl"), cases)
         accepted = sum(
             index[r["case_id"]]["consensus"] is not None for r in cases if r["split"] == "train"
@@ -226,6 +148,7 @@ def main():
             "verify",
             "test",
             "plan",
+            "devices",
         ],
     )
     parser.add_argument(
@@ -234,11 +157,15 @@ def main():
     parser.add_argument(
         "--tag", default="", help="Name a separate replication, letters and numbers only"
     )
+    fleet.plan_arguments(parser)
     args = parser.parse_args()
+    offline = fleet.offline_devices(parser, args)
     if args.tag and not re.fullmatch("[a-zA-Z0-9_-]{1,40}", args.tag):
         parser.error("invalid tag")
     suffix = "-" + args.tag if args.tag else ""
     cmd = args.command
+    if cmd == "devices":
+        return fleet.show_devices()
     if cmd == "verify":
         if not args.arg:
             parser.error("verify needs a results ZIP")
@@ -255,14 +182,15 @@ def main():
 
             c = read("configs/" + name + ".json")
             validate(c)
-            n = 8 * len(c["configs"]) * len(workloads(c)) * c["repeats"]
+            c["devices"] = offline
+            n = len(offline) * len(c["configs"]) * len(workloads(c)) * c["repeats"]
             add = (
-                7
+                len(layout.primary_ids(c))
                 * len(c["configs"])
                 * len(workloads(confirm_config(c)))
                 * (c["repeats"] - c["probe_reps"])
             )
-            log(name, add, "additional AMD confirmation waves")
+            log(name, add, "additional confirmation waves")
             log(
                 name,
                 n,
@@ -286,30 +214,33 @@ def main():
             return
         for f in sorted(rd.glob("_host/*/*/*.status")):
             log(f.relative_to(rd), canon(read(f)))
-        log(
-            "completed fits",
-            len(list(rd.glob("fits/*/*/finished.json"))),
-            "report present:",
-            (rd / "report.html").exists(),
-        )
-        if not args.arg.startswith("demo") and not (rd / "report.html").exists():
-            r = Remote()
+        if (rd / "manifest.json").is_file() and read(rd / "manifest.json").get("simulated"):
+            log("Simulated scores. No training required. Report present", (rd / "report.html").is_file())
+        else:
+            log("Completed fits", len(list(rd.glob("fits/*/*/finished.json"))),
+                "report present", (rd / "report.html").is_file())
+        if fleet.target() and not args.arg.startswith("demo") and not (rd / "report.html").exists():
+            worker = fleet.Remote()
             for stage in ["measure", "votes", "confirm"]:
-                log("cluster", stage, canon(r.status(rd.name, stage)))
+                log("remote", stage, canon(worker.status(rd.name, stage)))
         return
     if args.arg:
         parser.error("unexpected argument")
     if cmd == "demo":
-        run("demo", suffix)
+        run("demo", suffix, devices=offline)
         return
     with lock(".local/coordinator.lock"):
-        remote = Remote()
-        machines = check_hardware(remote, cmd != "doctor")
+        if os.getenv("PIVOT_TRAIN_GPUS"):
+            parser.error("Use PIVOT_TRAIN_GPU for Study 1. Multiple fit workers require Study 2.")
+        hardware.trainer()
+        remote, machines = fleet.prepare(cmd != "doctor")
+        info = policy_setup.prepare(install=cmd != "doctor")
+        policy = {k: v for k, v in info.items() if k not in {"executable", "model"}}
         if cmd in ("setup", "doctor"):
             log("Preflight passed.")
             return
         for profile in ["pilot", "study"] if cmd == "all" else [cmd]:
-            run(profile, suffix, remote, machines)
+            run(profile, suffix, remote, machines, policy)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,8 @@ from collections import Counter, defaultdict
 from itertools import product
 import unittest
 from pivot import design, inference, tasks, treatments, workflow, scale
-from pivot.common import SLOTS, ROOT
+from pivot import layout
+from pivot.common import ROOT
 from tools.make_design import generate
 
 
@@ -16,9 +17,7 @@ class ProtocolTests(unittest.TestCase):
         cls.data = design.synthetic(cls.c)
         cls.work = workflow.Work(ROOT, cls.c, cls.data, True)
         cls.ev = cls.work.ev
-        cls.confirm = [
-            w for w in design.synthetic(design.confirm_config(cls.c)) if w["gpu"] in SLOTS[:-1]
-        ]
+        cls.confirm = design.synthetic(design.confirm_config(cls.c))
         cls.groups = defaultdict(dict)
         for r in cls.ev:
             cls.groups[r["group"]][r["price"]] = r
@@ -32,9 +31,11 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(len(set(jobs)), len(jobs))
         self.assertTrue(set(product(c["sizes"], tasks.ARMS, c["seeds"])) <= set(jobs))
         self.assertEqual(sum(a.startswith("reverse_") for _, a, _ in jobs), 10)
-        self.assertEqual(len(self.work.tr), 112)
-        self.assertEqual(len(self.ev), 1536)
-        self.assertEqual(len(self.work.rep), 192)
+        # Demo training has two regimes. Evaluation adds a second menu, remaps and fee sweeps.
+        devices = len(layout.all_ids(self.c))
+        self.assertEqual(len(self.work.tr), len(layout.primary_ids(self.c)) * 2 * self.c["cases_per_cell"])
+        self.assertEqual(len(self.ev), 3 * devices * 2 * 2 * (4 * 2 + len(tasks.PRICES) - 1))
+        self.assertEqual(len(self.work.rep), 3 * devices * self.c["cases_per_cell"])
         self.assertTrue(all(r["kind"] == "neutral" for r in self.work.rep))
 
     def test_no_reuse_and_reversed_menu(self):
@@ -50,12 +51,39 @@ class ProtocolTests(unittest.TestCase):
                 [q[2] for q in x["features"]["settings"]], [q[2] for q in y["features"]["settings"]]
             )
         self.assertFalse(set(x["block"] for x in self.ev) & set(x["block"] for x in w.tr))
-        self.assertTrue(all(r["gpu"] != "rtx3080" for r in w.tr + w.reverse + w.orig))
+        primary = set(layout.primary_ids(self.c))
+        self.assertTrue(all(r["gpu"] in primary for r in w.tr + w.reverse + w.orig))
         for r in self.ev:
             self.assertTrue(set(r["names"]) <= (a if r["menu"] == "seen" else b))
         for corrupted in [dict(self.c, configs=self.c["configs"][:6] * 2), dict(self.c, priors=[0.5])]:
             with self.assertRaises((ValueError, AssertionError)):
                 tasks.check(corrupted)
+
+    def test_single_device_full_analysis(self):
+        c = dict(self.c, devices=[dict(id="gpu0", family="generic", role="primary")])
+        work = workflow.Work(ROOT, c, design.synthetic(c), True)
+        self.assertEqual({r["split"] for r in work.ev}, {"test"})
+        output = {}
+        main = work.analyze(design.synthetic(design.confirm_config(c)), output.__setitem__)
+        self.assertTrue(main["primary"])
+        self.assertNotIn("transfer,", output["summary.csv"])
+        self.assertNotIn("Held-out devices", output["report.html"])
+
+    def test_noncontiguous_holdouts(self):
+        devices = [
+            dict(id="gpu0", family="sample", role="transfer"),
+            dict(id="gpu1", family="sample", role="primary"),
+            dict(id="gpu2", family="other", role="transfer"),
+        ]
+        c = dict(self.c, devices=devices)
+        work = workflow.Work(ROOT, c, design.synthetic(c), True)
+        self.assertEqual({r["gpu"] for r in work.tr + work.orig + work.reverse}, {"gpu1"})
+        self.assertEqual({r["gpu"] for r in work.ev if r["split"] == "transfer"}, {"gpu0", "gpu2"})
+        self.assertEqual({r["gpu"] for r in work.ev if r["split"] == "test"}, {"gpu1"})
+        with self.assertRaises(ValueError):
+            treatments.pairs_for([dict(work.tr[0], gpu="gpu0")], c)
+        with self.assertRaises(ValueError):
+            treatments.pairs_for([dict(work.tr[0], gpu="other")], c)
 
     def test_no_test_outcome_leakage(self):
         # Alter only the audit responses of test targets, leaving previews and probes fixed.
@@ -110,7 +138,7 @@ class ProtocolTests(unittest.TestCase):
                 k = "ask" if op == "ask" else "probe"
                 self.assertGreaterEqual(twins[k + "_low"]["expected"][op], r["expected"][op])
                 self.assertLessEqual(twins[k + "_high"]["expected"][op], r["expected"][op])
-        self.assertEqual(matched, 3 * 8 * 4)
+        self.assertEqual(matched, 3 * len(layout.all_ids(self.c)) * 4)
 
     def test_randomization_controls(self):
         for k, labels in self.work.labels.items():
@@ -157,7 +185,7 @@ class ProtocolTests(unittest.TestCase):
     def test_measurement_confirmation_freezes_all_commitments(self):
         idx = {r["case_id"]: r for r in self.ev}
         extra = tasks.confirmation(self.ev, self.confirm, self.c)
-        self.assertEqual(len(extra), len(idx) * 7 // 8)
+        self.assertEqual(len(extra), sum(r["split"] == "test" for r in self.ev))
         for q in extra:
             r = idx[q["case_id"]]
             self.assertEqual(q["prompt"], r["prompt"])

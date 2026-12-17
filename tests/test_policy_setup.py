@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import json
 import os
+import sys
 import tempfile
 import unittest
 from hashlib import sha256
@@ -39,7 +41,8 @@ class TestPolicySetup(unittest.TestCase):
                 patch.dict(os.environ, PIVOT_POLICY_DIR=str(src)),
                 patch.object(p, "_download", side_effect=AssertionError),
                 patch.object(p, "FILES", {"model.safetensors": (len(data), h)}),
-                patch.object(p, "_ensure_venv", return_value=("3.11.2", p.PINS)),
+                patch.object(p, "_runtime", return_value=(sys.executable, dict(
+                    python="3.11.2", versions=p.PINS))),
             ):
                 m = p.prepare()
                 self.assertEqual(read(root / ".local" / "policy.json"), m)
@@ -50,6 +53,56 @@ class TestPolicySetup(unittest.TestCase):
                 (Path(m["model"]) / "model.safetensors").write_bytes(data[::-1])
                 with self.assertRaisesRegex(RuntimeError, "Invalid policy file"):
                     p.prepare()
+
+    def test_separate_interpreter_is_not_modified(self):
+        for backend in ("cuda", "rocm"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as home:
+                path = Path(home) / "python"
+                path.symlink_to(sys.executable)
+                identity = dict(python="3.12", backend=backend, device="Example", dtype="torch.float32",
+                                versions={"torch": "custom"}, runtime="example")
+                gpu = dict(training_backend=backend)
+                with (patch.dict(os.environ, PIVOT_POLICY_PYTHON=str(path)),
+                      patch("pivot.hardware.trainer", return_value=gpu),
+                      patch("pivot.hardware.gpu_env", return_value={}) as child,
+                      patch.object(p, "_ensure_venv", side_effect=AssertionError),
+                      patch.object(p, "_cmd", return_value=json.dumps(identity)) as cmd):
+                    result = p._runtime(Path(home), install=True)
+                    self.assertEqual(result, (str(path), identity))
+                    child.assert_called_once_with(gpu, training=True, python=str(path))
+                    self.assertEqual(cmd.call_count, 1)
+                    self.assertEqual(cmd.call_args.args[0][:4], [path, "-B", "-I", "-c"])
+                    self.assertNotIn("install", cmd.call_args.args[0])
+                    self.assertNotIn("PYTHONPATH", cmd.call_args.args[1])
+
+    def test_missing_runtime_is_a_clear_failure(self):
+        with (tempfile.TemporaryDirectory() as home,
+              patch.dict(os.environ, {}, clear=True),
+              patch("pivot.hardware.trainer", return_value=dict(training_backend="rocm")),
+              patch.object(p, "_cmd", side_effect=AssertionError)):
+            with self.assertRaisesRegex(RuntimeError, "PIVOT_POLICY_PYTHON"):
+                p._runtime(Path(home), install=True)
+            os.environ["PIVOT_POLICY_PYTHON"] = str(Path(home) / "missing")
+            with self.assertRaisesRegex(RuntimeError, "executable Python"):
+                p._runtime(Path(home), install=True)
+
+    def test_doctor_never_installs_or_downloads(self):
+        with (tempfile.TemporaryDirectory() as home,
+              patch.dict(os.environ, {}, clear=True),
+              patch.object(p, "_create", side_effect=AssertionError),
+              patch.object(p, "_download", side_effect=AssertionError)):
+            base = Path(home)
+            with self.assertRaisesRegex(RuntimeError, "Run setup"):
+                p._ensure_venv(base, {}, install=False)
+            with self.assertRaisesRegex(RuntimeError, "Run setup"):
+                p._checkpoint(base, install=False)
+            (base / "venv" / "bin").mkdir(parents=True)
+            (base / "venv" / "bin" / "python").touch()
+            (base / "venv" / "pyvenv.cfg").touch()
+            with patch.object(p, "_versions", return_value=("3.11.2", {})), patch.object(
+                p, "_cmd", side_effect=AssertionError
+            ), self.assertRaisesRegex(RuntimeError, "Incompatible"):
+                p._ensure_venv(base, {}, install=False)
 
     def test_download_resume_restart_and_malformed_range(self):
         with tempfile.TemporaryDirectory() as home:

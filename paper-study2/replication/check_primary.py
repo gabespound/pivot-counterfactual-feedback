@@ -24,7 +24,6 @@ from zipfile import ZipFile, BadZipFile
 BASE = "runs/study2/"
 CF, TERM = "counterfactual", "terminal"
 SEEDS = [101, 202, 303, 404, 505]
-GPUS = ["xtx1", "xtx2", "xtx3", "vii1", "vii2", "vii3", "vii4"]
 ACTS = ["keep", "ship1", "ship2", "probe1", "probe2", "ask"]
 FEES = dict(zip(ACTS, [0, 0, 0, .04, .04, .015]))
 PASSES = ["test", "confirmation"]
@@ -70,7 +69,23 @@ def json_lines(z, name):
             yield json.loads(raw)
 
 
-def read_timings(z, test, menu):
+def test_devices(z, manifest):
+    """Recover the primary devices from the split, not from a hardware list."""
+    measured = [g["id"] for host in manifest["machines"].values() for g in host.get("gpus", [])]
+    require(len(measured) == len(set(measured)), "Repeated device identifier")
+    primary = set()
+    transfer = set()
+    for row in json_lines(z, "cases.jsonl"):
+        if row["split"] == "test":
+            primary.add(row["gpu"])
+        elif row["split"] == "transfer":
+            transfer.add(row["gpu"])
+    require(primary and not primary & transfer, "Invalid evaluation cohorts")
+    require(primary | transfer == set(measured), "Cohorts do not match recorded devices")
+    return sorted(primary)
+
+
+def read_timings(z, test, menu, gpus):
     # Reconstruct throughput from generated tokens and the interval from first
     # request start to last completion. Request delays are recorded in ms.
     buckets = defaultdict(dict)
@@ -78,7 +93,7 @@ def read_timings(z, test, menu):
         for w in json_lines(z, filename):
             b, kind = w["workload"].split("-")
             gpu, setting, rep = w["gpu"], w["config"], w["rep"]
-            if b not in test or gpu not in GPUS or setting not in menu:
+            if b not in test or gpu not in gpus or setting not in menu:
                 continue
             part = "confirmation" if phase else "preview" if kind == "preview" else "probe" if rep < 2 else "test"
             key = b, gpu, setting, part
@@ -97,7 +112,7 @@ def read_timings(z, test, menu):
             buckets[key][rep] = rate, wait
     expected = {"preview": range(5), "probe": range(2), "test": range(2, 5), "confirmation": range(3)}
     result = {}
-    for key in product(test, GPUS, menu, expected):
+    for key in product(test, gpus, menu, expected):
         group = buckets[key]
         require(set(group) == set(expected[key[-1]]), f"Incomplete wave grid {key}")
         pair = tuple(median(column) for column in zip(*group.values()))
@@ -158,7 +173,7 @@ def episode(row, design, timings):
     return out
 
 
-def panel(z, design, timings, blocks):
+def panel(z, design, timings, blocks, gpus):
     groups = defaultdict(dict)
     eval_ids = set()
     for r in json_lines(z, "cases.jsonl"):
@@ -170,7 +185,9 @@ def panel(z, design, timings, blocks):
             continue
         if r["price"] in ("center", "remap"):
             groups[r["group"]][r["price"]] = r
-    require(len(eval_ids) == 18432 and len(groups) == 1008, "Unexpected evaluation dimensions")
+    expected = json.loads(z.read(BASE + "design.json"))["eval_prompts"]
+    require(len(eval_ids) == expected and len(groups) == len(blocks) * len(gpus) * 4,
+            "Unexpected evaluation dimensions")
     cells = defaultdict(list)
     for pair in groups.values():
         r, t = pair["center"], pair["remap"]
@@ -178,7 +195,7 @@ def panel(z, design, timings, blocks):
         require(set(action_list) == set(ACTS) and [t["mapping"][k] for k in "ABCDEF"] ==
                 action_list[3:] + action_list[:3], f"Invalid letter permutation {r['unit']}")
         cells[r["block"], r["gpu"]].append((r, t, episode(r, design, timings)))
-    require(set(cells) == set(product(blocks, GPUS)), "Incomplete test panel")
+    require(set(cells) == set(product(blocks, gpus)), "Incomplete test panel")
     for k, items in cells.items():
         require(sorted(r["p"] for r, _, _ in items) == [.2, .4, .6, .8], f"Unbalanced priors {k}")
     return cells, eval_ids
@@ -275,7 +292,8 @@ def report(z, rows, counts, blocks):
 
     pair = ["split", "method"]
     published = index("by_block_seed", pair + ["seed", "block"], selected)
-    require(len(published) == len(rows) == 720, "Expected 720 block rows across both passes")
+    expected = len(PASSES) * 2 * len(SEEDS) * len(blocks)
+    require(len(published) == len(rows) == expected, "Incomplete block rows across passes")
     for (part, method, seed, b), fields in rows.items():
         r = published[part, method, str(seed), b]
         for field, value in fields.items():
@@ -331,14 +349,16 @@ def main():
     with ZipFile(args.archive) as z:
         inventory(z)
         cfg = json.loads(z.read(BASE + "config.json"))
-        require(json.loads(z.read(BASE + "manifest.json"))["simulated"] is False, "Not a real study")
+        manifest = json.loads(z.read(BASE + "manifest.json"))
+        require(manifest["simulated"] is False, "Not a real study")
         require(cfg["seed"] == 82524 and cfg["seeds"] == SEEDS and cfg["bootstrap"] == 5000,
                 "Wrong design seeds or bootstrap count")
         test = {b["name"]: b for b in cfg["blocks"] if b["split"] == "test"}
         menu = {q["name"]: q for q in cfg["configs"][6:]}
         require(len(test) == 36 and len(menu) == 6, "Expected 36 test workloads and six menu-B settings")
-        timings = read_timings(z, test, menu)
-        cells, ids = panel(z, menu, timings, test)
+        gpus = test_devices(z, manifest)
+        timings = read_timings(z, test, menu, gpus)
+        cells, ids = panel(z, menu, timings, test, gpus)
         rows, counts = evaluate(z, cells, ids)
         report(z, rows, counts, sorted(test))
     print("\nPASS. Both passes, ten fitted policies, all matched block rows and twelve contrasts agree.")

@@ -79,7 +79,7 @@ def fixture():
                     scope,
                     size=size,
                     method=method,
-                    n=1008,
+                    n=144,
                     blocks=36,
                     seeds=5,
                     expected_regret=0.16 - n * 0.0321 if n < 3 else 0.115,
@@ -135,6 +135,7 @@ class TestDashboard(unittest.TestCase):
         self.assertTrue(all(a.attrib["href"][1:] in ids for a in root.findall(".//a")))
         self.assertIn("−3.21", text)
         self.assertIn("Original · expected utility", text)
+        self.assertIn("Held-out devices", text)
 
     def test_bad_data(self):
         rows, effects, costs, flips = fixture()
